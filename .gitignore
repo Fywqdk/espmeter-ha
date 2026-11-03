@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local runs with docker-compose - may contain your tokens and passwords
+options.json
+data/
+share/
+.env

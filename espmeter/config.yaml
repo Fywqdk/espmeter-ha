@@ -1,0 +1,72 @@
+name: ESPMeter
+version: "0.2.2"
+slug: espmeter
+description: Read utility meters from a Home Assistant camera with OCR
+url: https://github.com/Fywqdk/espmeter-ha
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+# Needed to save the ROI from the web UI into the app options
+hassio_api: true
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:crop-free
+panel_title: ESPMeter
+services:
+  - mqtt:need
+map:
+  - share:rw
+options:
+  meter_name: Fjernvarme
+  camera_entity: camera.fjernvarme
+  ready_entity: switch.fjernvarme_ready_state
+  light_entity: switch.fjernvarme_cam_light
+  sleep_entity: switch.fjernvarme_sleep_switch
+  light_delay: 10
+  snapshots: 2
+  snapshot_interval: 5
+  roi:
+    x1: 275
+    y1: 215
+    x2: 600
+    y2: 310
+  contrast: 1.0
+  brightness: 21
+  confidence_threshold: 85
+  device_class: energy
+  unit_of_measurement: kWh
+  max_increase: 0
+  trigger_timeout: 30
+  keep_images: 10
+  log_level: info
+schema:
+  meter_name: str
+  camera_entity: match(^camera\..+$)
+  ready_entity: str
+  light_entity: str?
+  sleep_entity: str?
+  light_delay: int(0,120)
+  snapshots: int(1,5)
+  snapshot_interval: int(0,60)
+  roi:
+    x1: int(0,)
+    y1: int(0,)
+    x2: int(1,)
+    y2: int(1,)
+  contrast: float(0,5)
+  brightness: int(-255,255)
+  confidence_threshold: int(0,100)
+  device_class: list(energy|water|gas|none)
+  unit_of_measurement: str
+  max_increase: int(0,)
+  trigger_timeout: int(0,)
+  keep_images: int(0,)
+  log_level: list(debug|info|warning|error)
+  mqtt_host: str?
+  mqtt_port: port?
+  mqtt_user: str?
+  mqtt_password: password?

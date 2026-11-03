@@ -1,0 +1,63 @@
+configuration:
+  meter_name:
+    name: Meter name
+    description: Name of the meter. Used as device name in Home Assistant.
+  camera_entity:
+    name: Camera
+    description: The camera entity pointing at the meter.
+  ready_entity:
+    name: Ready entity
+    description: Entity that turns "on" when the camera is awake and ready. A reading is taken every time it turns on.
+  light_entity:
+    name: Light
+    description: Optional light or switch turned on before taking the picture.
+  sleep_entity:
+    name: Sleep switch
+    description: Optional switch turned on after the reading to send the ESP32 into deep sleep.
+  light_delay:
+    name: Light delay
+    description: Seconds to wait after turning on the light.
+  snapshots:
+    name: Snapshots
+    description: Number of pictures to take. Only the last is used - the first ones let the camera adjust exposure.
+  snapshot_interval:
+    name: Snapshot interval
+    description: Seconds between snapshots.
+  roi:
+    name: Region of interest
+    description: Pixel rectangle (x1, y1) - (x2, y2) around the digits.
+  contrast:
+    name: Contrast
+    description: Contrast multiplier applied to the region before OCR.
+  brightness:
+    name: Brightness
+    description: Brightness offset applied to the region before OCR.
+  confidence_threshold:
+    name: Confidence threshold
+    description: Minimum OCR confidence (0-100) for a reading to be accepted.
+  device_class:
+    name: Device class
+    description: Type of meter. Use "none" for anything else.
+  unit_of_measurement:
+    name: Unit
+    description: Unit of the meter reading, e.g. kWh, MWh, m³.
+  max_increase:
+    name: Max increase
+    description: Reject readings that increase more than this since the last accepted reading. 0 disables the check.
+  trigger_timeout:
+    name: Trigger timeout
+    description: Minutes without a reading before the status sensor reports "No trigger received". 0 disables.
+  keep_images:
+    name: Images to keep
+    description: Number of raw and cropped images kept in /share/espmeter for debugging.
+  log_level:
+    name: Log level
+  mqtt_host:
+    name: MQTT host
+    description: Only needed if you do not use the Mosquitto broker app.
+  mqtt_port:
+    name: MQTT port
+  mqtt_user:
+    name: MQTT user
+  mqtt_password:
+    name: MQTT password

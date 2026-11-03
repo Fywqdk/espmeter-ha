@@ -1,0 +1,25 @@
+{
+  "meter_name": "Fjernvarme",
+  "camera_entity": "camera.fjernvarme",
+  "ready_entity": "switch.fjernvarme_ready_state",
+  "light_entity": "switch.fjernvarme_cam_light",
+  "sleep_entity": "switch.fjernvarme_sleep_switch",
+  "light_delay": 10,
+  "snapshots": 2,
+  "snapshot_interval": 5,
+  "roi": {
+    "x1": 275,
+    "y1": 215,
+    "x2": 600,
+    "y2": 310
+  },
+  "contrast": 1.0,
+  "brightness": 21,
+  "confidence_threshold": 85,
+  "device_class": "energy",
+  "unit_of_measurement": "kWh",
+  "max_increase": 0,
+  "trigger_timeout": 30,
+  "keep_images": 10,
+  "log_level": "info"
+}

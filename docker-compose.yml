@@ -1,0 +1,27 @@
+# Run ESPMeter WITHOUT the Home Assistant Supervisor (HA Container / Core installs).
+#   1. Copy options.example.json to options.json and edit it
+#   2. Create a long-lived access token in HA (Profile -> Security)
+#   3. docker compose up -d --build
+services:
+  espmeter:
+    build:
+      context: ./espmeter
+      args:
+        BUILD_FROM: ghcr.io/home-assistant/amd64-base-debian:bookworm
+    entrypoint: ["/opt/venv/bin/python3", "-u", "/app/main.py"]
+    restart: unless-stopped
+    environment:
+      HA_URL: http://homeassistant.local:8123
+      HA_TOKEN: your_long_lived_access_token
+      MQTT_HOST: your_mqtt_broker
+      MQTT_PORT: "1883"
+      MQTT_USER: your_mqtt_user
+      MQTT_PASSWORD: your_mqtt_password
+      OPTIONS_FILE: /data/options.json
+      DATA_DIR: /data/state
+    ports:
+      - "8099:8099"   # web UI for the ROI - not password protected, keep it on your LAN
+    volumes:
+      - ./options.json:/data/options.json
+      - ./data:/data/state
+      - ./share:/share/espmeter

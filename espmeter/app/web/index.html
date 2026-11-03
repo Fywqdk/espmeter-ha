@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESPMeter</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --text: #1c1f24;
+    --muted: #697080;
+    --border: #dde1e7;
+    --accent: #03a9f4;
+    --accent-text: #ffffff;
+    --ok: #2e7d32;
+    --warn: #c77700;
+    --bad: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111316;
+      --card: #1c1f24;
+      --text: #e6e8eb;
+      --muted: #9aa1ad;
+      --border: #30353d;
+      --accent: #29b6f6;
+      --accent-text: #0b1014;
+      --ok: #66bb6a;
+      --warn: #ffb74d;
+      --bad: #ef5350;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 16px; flex-wrap: wrap; max-width: 1280px;
+  }
+  .banner {
+    margin: 0 16px 16px; max-width: 1248px; padding: 10px 14px; border-radius: 10px;
+    border: 1px solid var(--bad); color: var(--bad); background: var(--card); overflow-wrap: anywhere;
+  }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+  header button { flex-shrink: 0; }
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px;
+    padding: 0 16px 16px; max-width: 1280px;
+  }
+  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+    min-width: 0;
+  }
+  /* Long messages (error texts, URLs) must wrap instead of leaving the card */
+  .card, .card p, .card div, .card span { overflow-wrap: anywhere; }
+  .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  #canvas {
+    display: block; width: 100%; height: auto; border-radius: 8px;
+    background: #000; cursor: crosshair; touch-action: none;
+  }
+  #empty { color: var(--muted); padding: 60px 16px; text-align: center; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  section + section { margin-top: 18px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .grid4 > div { min-width: 0; }
+  label { font-size: 12px; color: var(--muted); display: block; }
+  input[type=number] {
+    width: 100%; min-width: 0; padding: 6px 4px 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text); font: inherit; font-size: 14px;
+  }
+  .slider { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 8px; align-items: center; margin-bottom: 6px; }
+  input[type=range] { width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); }
+  button {
+    font: inherit; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  #crop { display: block; max-width: 100%; border-radius: 6px; background: #000; min-height: 20px; }
+  #value { font: 600 clamp(20px, 5vw, 28px)/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .06em; margin: 10px 0 4px; word-break: break-all; }
+  .bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; transition: width .2s; }
+  #conf { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  #msg { font-size: 13px; min-height: 18px; margin-top: 8px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">ESPMeter</h1>
+  <button id="snapshot" title="Take a new picture. Only works while the ESP32 is awake.">New snapshot</button>
+</header>
+
+<div id="banner" class="banner" role="alert" hidden></div>
+
+<main>
+  <div class="card">
+    <canvas id="canvas" hidden></canvas>
+    <div id="empty">No image yet. Wait for the next reading, or press "New snapshot" while the camera is awake.</div>
+    <p class="hint">Drag to draw a box around the digits. Drag inside the box to move it, or a corner to resize it.
+      Arrow keys move the box 1 px, Shift + arrow keys resize it.</p>
+  </div>
+
+  <div class="card">
+    <section>
+      <h2>Region of interest</h2>
+      <div class="grid4">
+        <div><label for="x1">x1</label><input type="number" id="x1" min="0"></div>
+        <div><label for="y1">y1</label><input type="number" id="y1" min="0"></div>
+        <div><label for="x2">x2</label><input type="number" id="x2" min="0"></div>
+        <div><label for="y2">y2</label><input type="number" id="y2" min="0"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Image adjustment</h2>
+      <label for="contrast">Contrast</label>
+      <div class="slider">
+        <input type="range" id="contrastRange" min="0" max="3" step="0.05">
+        <input type="number" id="contrast" min="0" max="5" step="0.05">
+      </div>
+      <label for="brightness">Brightness</label>
+      <div class="slider">
+        <input type="range" id="brightnessRange" min="-100" max="100" step="1">
+        <input type="number" id="brightness" min="-255" max="255" step="1">
+      </div>
+    </section>
+
+    <section>
+      <h2>OCR preview</h2>
+      <img id="crop" alt="The cropped digits as the OCR sees them" hidden>
+      <div id="value">–</div>
+      <div class="bar"><div id="confBar"></div></div>
+      <div id="conf"></div>
+    </section>
+
+    <section>
+      <div class="actions">
+        <button id="reset">Reset</button>
+        <button id="save" class="primary" disabled>Save</button>
+      </div>
+      <div id="msg"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+// All URLs are relative - Ingress serves the page under a random path prefix
+const $ = id => document.getElementById(id);
+const canvas = $('canvas');
+const ctx = canvas.getContext('2d');
+const img = new Image();
+
+let saved = null;          // {roi, contrast, brightness} as stored in the app
+let roi = [0, 0, 0, 0];    // current, possibly unsaved
+let threshold = 85;
+let drag = null;
+let previewTimer = null;
+let previewSeq = 0;
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  if (!res.ok) throw new Error(data?.error || res.statusText);
+  return data;
+}
+
+function message(text, cls = '') {
+  $('msg').textContent = text;
+  $('msg').className = cls;
+}
+
+function current() {
+  return {roi: normalized(roi), contrast: +$('contrast').value, brightness: +$('brightness').value};
+}
+
+function normalized(r) {
+  const [x1, y1, x2, y2] = r.map(Math.round);
+  return [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)];
+}
+
+function clampRoi(r) {
+  const [x1, y1, x2, y2] = normalized(r);
+  if (!img.naturalWidth) return [Math.max(0, x1), Math.max(0, y1), x2, y2];
+  const w = canvas.width, h = canvas.height;
+  return [Math.max(0, x1), Math.max(0, y1), Math.min(w, x2), Math.min(h, y2)];
+}
+
+function isDirty() {
+  return JSON.stringify(current()) !== JSON.stringify(saved);
+}
+
+function updateFields() {
+  ['x1', 'y1', 'x2', 'y2'].forEach((id, i) => { $(id).value = Math.round(roi[i]); });
+  $('save').disabled = !isDirty();
+}
+
+// ---- Drawing --------------------------------------------------------------
+
+function draw() {
+  if (!img.naturalWidth) return;
+  const [x1, y1, x2, y2] = normalized(roi);
+  ctx.drawImage(img, 0, 0);
+  // Darken everything outside the ROI
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (x2 > x1 && y2 > y1) ctx.drawImage(img, x1, y1, x2 - x1, y2 - y1, x1, y1, x2 - x1, y2 - y1);
+
+  const px = pxPerScreen();
+  ctx.lineWidth = 2 * px;
+  ctx.strokeStyle = '#29b6f6';
+  ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+  ctx.fillStyle = '#29b6f6';
+  const s = 8 * px;
+  for (const [x, y] of corners()) ctx.fillRect(x - s / 2, y - s / 2, s, s);
+}
+
+function corners() {
+  const [x1, y1, x2, y2] = normalized(roi);
+  return [[x1, y1], [x2, y1], [x1, y2], [x2, y2]];
+}
+
+// Image pixels per screen pixel - keeps handles the same size on screen
+function pxPerScreen() {
+  return canvas.width / canvas.getBoundingClientRect().width;
+}
+
+function toImage(e) {
+  const r = canvas.getBoundingClientRect();
+  const k = canvas.width / r.width;
+  return [
+    Math.min(canvas.width, Math.max(0, (e.clientX - r.left) * k)),
+    Math.min(canvas.height, Math.max(0, (e.clientY - r.top) * k)),
+  ];
+}
+
+// ---- Mouse / touch --------------------------------------------------------
+
+canvas.addEventListener('pointerdown', e => {
+  if (!img.naturalWidth) return;
+  canvas.setPointerCapture(e.pointerId);
+  const [x, y] = toImage(e);
+  const hit = 12 * pxPerScreen();
+  const [x1, y1, x2, y2] = normalized(roi);
+
+  const corner = corners().findIndex(([cx, cy]) => Math.abs(cx - x) < hit && Math.abs(cy - y) < hit);
+  if (corner >= 0) {
+    // Keep the opposite corner fixed
+    const [ox, oy] = corners()[3 - corner];
+    drag = {mode: 'resize', ox, oy};
+  } else if (x > x1 && x < x2 && y > y1 && y < y2) {
+    drag = {mode: 'move', dx: x - x1, dy: y - y1, w: x2 - x1, h: y2 - y1};
+  } else {
+    drag = {mode: 'new', ox: x, oy: y};
+    roi = [x, y, x, y];
+  }
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (!img.naturalWidth) return;
+  const [x, y] = toImage(e);
+  if (!drag) {
+    const hit = 12 * pxPerScreen();
+    const [x1, y1, x2, y2] = normalized(roi);
+    const onCorner = corners().findIndex(([cx, cy]) => Math.abs(cx - x) < hit && Math.abs(cy - y) < hit);
+    canvas.style.cursor = onCorner === 0 || onCorner === 3 ? 'nwse-resize'
+      : onCorner >= 0 ? 'nesw-resize'
+      : (x > x1 && x < x2 && y > y1 && y < y2) ? 'move' : 'crosshair';
+    return;
+  }
+  if (drag.mode === 'move') {
+    const nx = Math.min(canvas.width - drag.w, Math.max(0, x - drag.dx));
+    const ny = Math.min(canvas.height - drag.h, Math.max(0, y - drag.dy));
+    roi = [nx, ny, nx + drag.w, ny + drag.h];
+  } else {
+    roi = [drag.ox, drag.oy, x, y];
+  }
+  draw();
+  updateFields();
+});
+
+function endDrag() {
+  if (!drag) return;
+  drag = null;
+  roi = clampRoi(roi);
+  draw();
+  updateFields();
+  schedulePreview();
+}
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+
+document.addEventListener('keydown', e => {
+  if (!img.naturalWidth || e.target.tagName === 'INPUT') return;
+  const step = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
+  if (!step) return;
+  e.preventDefault();
+  let [x1, y1, x2, y2] = normalized(roi);
+  if (e.shiftKey) {
+    x2 = Math.max(x1 + 5, x2 + step[0]);
+    y2 = Math.max(y1 + 5, y2 + step[1]);
+  } else {
+    const dx = Math.min(canvas.width - x2, Math.max(-x1, step[0]));
+    const dy = Math.min(canvas.height - y2, Math.max(-y1, step[1]));
+    x1 += dx; x2 += dx; y1 += dy; y2 += dy;
+  }
+  roi = clampRoi([x1, y1, x2, y2]);
+  draw();
+  updateFields();
+  schedulePreview();
+});
+
+// ---- Form fields ----------------------------------------------------------
+
+['x1', 'y1', 'x2', 'y2'].forEach((id, i) => $(id).addEventListener('change', () => {
+  roi[i] = +$(id).value;
+  roi = clampRoi(roi);
+  draw();
+  updateFields();
+  schedulePreview();
+}));
+
+function linkSlider(name) {
+  const range = $(name + 'Range'), number = $(name);
+  range.addEventListener('input', () => { number.value = range.value; changed(); });
+  number.addEventListener('change', () => { range.value = number.value; changed(); });
+}
+function changed() {
+  $('save').disabled = !isDirty();
+  schedulePreview();
+}
+linkSlider('contrast');
+linkSlider('brightness');
+
+function setAdjustments(contrast, brightness) {
+  $('contrast').value = $('contrastRange').value = contrast;
+  $('brightness').value = $('brightnessRange').value = brightness;
+}
+
+// ---- OCR preview ----------------------------------------------------------
+
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(preview, 400);
+}
+
+async function preview() {
+  if (!img.naturalWidth) return;
+  const seq = ++previewSeq;
+  $('conf').textContent = 'Reading…';
+  try {
+    const r = await api('api/preview', current());
+    if (seq !== previewSeq) return;  // a newer preview is on its way
+    $('crop').src = 'data:image/jpeg;base64,' + r.roi_image;
+    $('crop').hidden = false;
+    $('value').textContent = r.raw || 'No digits';
+    const cls = !r.raw ? 'bad' : r.confidence >= threshold ? 'ok' : 'warn';
+    const bar = $('confBar');
+    bar.style.width = r.confidence + '%';
+    bar.style.background = `var(--${cls})`;
+    $('conf').innerHTML = r.raw
+      ? `Confidence <span class="${cls}">${r.confidence}%</span> (accepted from ${threshold}%)`
+      : '<span class="bad">The OCR found no digits in this box</span>';
+  } catch (err) {
+    if (seq !== previewSeq) return;
+    $('crop').hidden = true;
+    $('value').textContent = '–';
+    $('confBar').style.width = '0';
+    $('conf').innerHTML = `<span class="bad">${err.message}</span>`;
+  }
+}
+
+// ---- Buttons --------------------------------------------------------------
+
+$('save').addEventListener('click', async () => {
+  $('save').disabled = true;
+  try {
+    await api('api/save', current());
+    saved = current();
+    message('Saved. Used from the next reading.', 'ok');
+  } catch (err) {
+    $('save').disabled = false;
+    message(err.message, 'bad');
+  }
+});
+
+$('reset').addEventListener('click', () => {
+  roi = [...saved.roi];
+  setAdjustments(saved.contrast, saved.brightness);
+  draw();
+  updateFields();
+  schedulePreview();
+  message('');
+});
+
+$('snapshot').addEventListener('click', async () => {
+  $('snapshot').disabled = true;
+  message('Taking a picture…');
+  try {
+    await api('api/snapshot', {});
+    await loadImage();
+    message('New picture loaded.', 'ok');
+  } catch (err) {
+    message(err.message, 'bad');
+  } finally {
+    $('snapshot').disabled = false;
+  }
+});
+
+// ---- Start ----------------------------------------------------------------
+
+function loadImage() {
+  return new Promise((resolve, reject) => {
+    img.onload = () => {
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.hidden = false;
+      $('empty').hidden = true;
+      draw();
+      schedulePreview();
+      resolve();
+    };
+    img.onerror = () => reject(new Error('Could not load the image'));
+    img.src = 'api/image?t=' + Date.now();
+  });
+}
+
+async function start() {
+  try {
+    const state = await api('api/state');
+    $('title').textContent = 'ESPMeter – ' + state.meter_name;
+    threshold = state.confidence_threshold;
+    saved = {roi: state.roi, contrast: state.contrast, brightness: state.brightness};
+    roi = [...state.roi];
+    setAdjustments(state.contrast, state.brightness);
+    updateFields();
+    if (state.missing_entities?.length) {
+      $('banner').textContent = 'Not found in Home Assistant: ' + state.missing_entities.join(', ') +
+        '. Check the entity IDs on the app\'s Configuration tab and restart the app.';
+      $('banner').hidden = false;
+    }
+    if (state.last_result?.status?.startsWith('Error')) message('Last reading: ' + state.last_result.status, 'bad');
+    if (state.has_image) await loadImage();
+  } catch (err) {
+    message(err.message, 'bad');
+  }
+}
+
+window.addEventListener('resize', draw);
+start();
+</script>
+</body>
+</html>
