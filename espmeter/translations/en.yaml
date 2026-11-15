@@ -41,9 +41,12 @@ configuration:
   unit_of_measurement:
     name: Unit
     description: Unit of the meter reading, e.g. kWh, MWh, m³.
-  max_increase:
-    name: Max increase
-    description: Reject readings that increase more than this since the last accepted reading. 0 disables the check.
+  digits:
+    name: Number of digits
+    description: How many digits the meter shows, including leading zeros. Readings with more or fewer digits are rejected. 0 disables the check.
+  max_increase_per_hour:
+    name: Max increase per hour
+    description: Highest believable consumption per hour, e.g. 30 for 30 kWh/h. The allowed increase grows with the time since the last accepted reading. 0 disables the check.
   trigger_timeout:
     name: Trigger timeout
     description: Minutes without a reading before the status sensor reports "No trigger received". 0 disables.

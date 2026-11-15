@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- **Fix:** a wrong reading could be accepted just because it was read 3 times in a row.
+  OCR errors repeat on the same picture, so this rule is removed.
+- New option `digits`: readings with a missing or extra digit (10x too small or too large) are rejected.
+- `max_increase` is replaced by `max_increase_per_hour`: the allowed increase now grows with the time
+  since the last accepted reading, so a reading is not stuck after a long pause.
+- Readings lower than the last accepted value are never accepted. Use *Clear* under
+  *Last accepted value* in the web UI after replacing the meter.
+- Web UI: shows the last accepted value and warns when the preview has the wrong number of digits.
+
 ## 0.2.2
 
 - Web UI: no black box and no accidental ROI change when there is no image yet

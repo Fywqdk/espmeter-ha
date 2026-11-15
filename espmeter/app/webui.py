@@ -44,6 +44,9 @@ def create_web_app(app, s, ha, reader, session: aiohttp.ClientSession) -> web.Ap
             'contrast': s.contrast,
             'brightness': s.brightness,
             'confidence_threshold': s.confidence_threshold,
+            'digits': s.digits,
+            'last_value': app.last_value,
+            'last_value_time': app.last_value_time if app.last_value is not None else None,
             'has_image': app.last_image is not None,
             'missing_entities': app.missing_entities,
             'last_result': app.last_result,
@@ -83,6 +86,11 @@ def create_web_app(app, s, ha, reader, session: aiohttp.ClientSession) -> web.Ap
             'confidence': reading.confidence,
             'roi_image': base64.b64encode(reading.roi_jpeg).decode(),
         })
+
+    @routes.post('/api/reset_last_value')
+    async def reset_last_value(request):
+        app.reset_last_value()
+        return web.json_response({'ok': True})
 
     @routes.post('/api/save')
     async def save(request):

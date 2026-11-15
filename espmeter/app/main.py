@@ -7,6 +7,7 @@ Flow for every reading:
 import asyncio
 import json
 import logging
+import math
 import os
 import signal
 import time
@@ -24,11 +25,6 @@ from webui import create_web_app
 
 log = logging.getLogger('espmeter')
 
-# A reading that is rejected by the plausibility checks is accepted anyway
-# if it is read this many times in a row (e.g. after replacing the meter).
-ACCEPT_AFTER_REPEATS = 3
-
-
 class App:
     def __init__(self, s: Settings, ha: HomeAssistant, reader: MeterReader, pub: Publisher):
         self._s = s
@@ -40,11 +36,11 @@ class App:
         self._tasks = set()
         self._last_cycle = time.monotonic()
         self._timeout_reported = False
-        self._rejected = (None, 0)  # (value, times in a row)
 
         self._share = Path(s.share_dir)
         self._state_file = Path(s.data_dir) / 'state.json'
-        self._last_value = self._load_last_value()
+        # Last accepted value and when it was accepted (unix time)
+        self.last_value, self.last_value_time = self._load_last_value()
 
         # Shown in the web UI
         self.last_image = self._load_last_image()
@@ -170,51 +166,64 @@ class App:
         log.info('Read %s (%s%%): %s', reading.raw or '-', reading.confidence, status)
 
         if status == 'OK':
-            self._last_value = reading.value
+            self.last_value, self.last_value_time = reading.value, time.time()
             self._save_last_value()
             self._pub.state('reading', reading.value)
             self._pub.state('last_reading', datetime.now(timezone.utc).isoformat())
 
     def _check(self, reading: Reading) -> str:
-        """Returns 'OK' or the reason the reading is rejected."""
+        """Returns 'OK' or the reason the reading is rejected.
+
+        OCR errors are systematic - the same picture gives the same wrong
+        digits - so a rejected value is never accepted just because it repeats.
+        """
         s = self._s
         if reading.value is None:
             return 'No digits found'
+        # A missing or extra digit gives a value 10x too small or too large
+        if s.digits and len(reading.raw) != s.digits:
+            return f'Rejected: {len(reading.raw)} digits, expected {s.digits}'
         if reading.confidence < s.confidence_threshold:
             return 'Confidence too low'
 
-        last = self._last_value
-        reason = None
+        last = self.last_value
+        if last is None:
+            return 'OK'
         # A total_increasing sensor that drops is seen as a meter reset by HA,
         # which shows up as a huge fake consumption in the energy dashboard.
-        if last is not None and reading.value < last:
-            reason = f'Rejected: lower than last reading ({last})'
-        elif last is not None and s.max_increase and reading.value - last > s.max_increase:
-            reason = f'Rejected: increase larger than {s.max_increase}'
+        if reading.value < last:
+            return f'Rejected: lower than last accepted value ({last})'
+        if s.max_increase_per_hour:
+            allowed = self.allowed_increase()
+            if reading.value - last > allowed:
+                return f'Rejected: increase of {reading.value - last} is more than the {allowed} allowed'
+        return 'OK'
 
-        if reason is None:
-            self._rejected = (None, 0)
-            return 'OK'
+    def allowed_increase(self) -> int:
+        """Largest believable increase since the last accepted value."""
+        hours = max(0.0, time.time() - self.last_value_time) / 3600
+        return math.ceil(self._s.max_increase_per_hour * hours)
 
-        value, count = self._rejected
-        count = count + 1 if value == reading.value else 1
-        self._rejected = (reading.value, count)
-        if count >= ACCEPT_AFTER_REPEATS:
-            log.warning('%s read %d times in a row - accepting it', reading.value, count)
-            self._rejected = (None, 0)
-            return 'OK'
-        return reason
+    def reset_last_value(self):
+        """Forget the last value, so the next good reading is accepted (e.g. new meter)."""
+        log.warning('Last value %s reset from the web UI', self.last_value)
+        self.last_value, self.last_value_time = None, time.time()
+        self._save_last_value()
+        self._pub.state('status', 'Last value reset - waiting for next reading')
 
     # ---- Files ------------------------------------------------------------
 
-    def _load_last_value(self) -> int | None:
+    def _load_last_value(self) -> tuple[int | None, float]:
         try:
-            return json.loads(self._state_file.read_text())['last_value']
-        except (FileNotFoundError, KeyError, ValueError):
-            return None
+            state = json.loads(self._state_file.read_text())
+        except (FileNotFoundError, ValueError):
+            return None, time.time()
+        # Files from before 0.3.0 have no time - count from now
+        return state.get('last_value'), state.get('last_value_time') or time.time()
 
     def _save_last_value(self):
-        self._state_file.write_text(json.dumps({'last_value': self._last_value}))
+        self._state_file.write_text(json.dumps({'last_value': self.last_value,
+                                                'last_value_time': self.last_value_time}))
 
     def _load_last_image(self) -> bytes | None:
         try:

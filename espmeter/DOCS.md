@@ -43,10 +43,16 @@ All entities become *unavailable* if the app stops.
 A `total_increasing` sensor that drops is treated by Home Assistant as a meter
 reset, which shows up as a huge fake consumption. Therefore:
 
-- Readings lower than the last accepted reading are rejected.
-- With `max_increase` set, readings that jump more than that are rejected.
-- If the same rejected value is read 3 times in a row it is accepted anyway
-  (e.g. after the meter is replaced).
+- With `digits` set, readings with a missing or extra digit are rejected -
+  they would be 10x too small or too large.
+- Readings lower than the last accepted value are never accepted.
+- With `max_increase_per_hour` set, readings that increase more than that rate
+  allows since the last accepted value are rejected. The limit grows with time,
+  so a pause in readings does not lock the sensor.
+
+OCR errors are systematic - the same picture gives the same wrong digits - so a
+rejected value is never accepted just because it repeats. After replacing the
+meter, press **Clear** under *Last accepted value* in the web UI.
 
 ## Finding the ROI
 

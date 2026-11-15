@@ -25,7 +25,8 @@ class Settings:
     confidence_threshold: int
     device_class: str | None
     unit_of_measurement: str
-    max_increase: int
+    digits: int
+    max_increase_per_hour: float
     trigger_timeout: int
     keep_images: int
     log_level: str
@@ -68,7 +69,8 @@ def load_settings() -> Settings:
         confidence_threshold=opt.get('confidence_threshold', 85),
         device_class=None if device_class == 'none' else device_class,
         unit_of_measurement=opt.get('unit_of_measurement', 'kWh'),
-        max_increase=opt.get('max_increase', 0),
+        digits=opt.get('digits', 0),
+        max_increase_per_hour=opt.get('max_increase_per_hour', 0),
         trigger_timeout=opt.get('trigger_timeout', 30),
         keep_images=opt.get('keep_images', 10),
         log_level=opt.get('log_level', 'info'),

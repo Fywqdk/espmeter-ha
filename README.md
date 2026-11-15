@@ -86,7 +86,8 @@ on its own if Home Assistant is not there to send it to sleep.
 | `confidence_threshold` | 85 | Minimum OCR confidence (%) for a reading to be accepted |
 | `device_class` | energy | `energy`, `water`, `gas` or `none` |
 | `unit_of_measurement` | kWh | Unit of the meter, e.g. kWh, MWh, m³ |
-| `max_increase` | 0 | Reject readings that increase more than this since the last accepted one. 0 = off |
+| `digits` | 0 | Number of digits on the meter, including leading zeros. Readings with more or fewer are rejected. 0 = off |
+| `max_increase_per_hour` | 0 | Highest believable consumption per hour, e.g. 30 kWh/h. The allowed increase grows with the time since the last accepted reading. 0 = off |
 | `trigger_timeout` | 30 | Minutes without a reading before the status says `No trigger received`. 0 = off |
 | `keep_images` | 10 | Pictures kept in `/share/espmeter` for debugging |
 | `mqtt_host` … `mqtt_password` | | Only needed if you do not use the Mosquitto broker app |
@@ -112,10 +113,18 @@ category. Add the sensor under **Gas consumption** (it accepts kWh), or under
 ### Plausibility checks
 
 Home Assistant treats a `total_increasing` sensor that drops as a meter reset,
-which shows up as a huge fake consumption. ESPMeter therefore rejects readings
-that are lower than the last accepted one, and - with `max_increase` set - readings
-that jump too much. If the same value is read three times in a row it is accepted
-anyway, e.g. after the meter has been replaced.
+which shows up as a huge fake consumption. ESPMeter therefore rejects:
+
+- readings with a missing or extra digit (with `digits` set) - they are 10x too small or too large,
+- readings lower than the last accepted value,
+- readings that increase faster than `max_increase_per_hour` allows since the last accepted value.
+
+OCR errors are systematic - the same picture gives the same wrong digits - so a
+rejected value is never accepted just because it repeats. After replacing the
+meter, press **Clear** under *Last accepted value* on the web page.
+
+**Tip:** leave a little space around the digits when you draw the region of interest.
+If the edge of the box cuts a digit, the OCR may drop it or read an extra one.
 
 Every reading, accepted or not, is logged in `/share/espmeter/readings.csv`.
 

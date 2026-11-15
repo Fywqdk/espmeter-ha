@@ -89,6 +89,9 @@
   .bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
   .bar > div { height: 100%; width: 0; transition: width .2s; }
   #conf { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .lastrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #lastValue { font: 600 18px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .04em; }
+  #lastTime { margin: 2px 0 0; }
   #msg { font-size: 13px; min-height: 18px; margin-top: 8px; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 </style>
@@ -143,6 +146,14 @@
     </section>
 
     <section>
+      <h2>Last accepted value</h2>
+      <div class="lastrow">
+        <div><div id="lastValue">–</div><div id="lastTime" class="hint"></div></div>
+        <button id="resetLast" title="Forget the last value, so the next good reading is accepted. Use it after replacing the meter.">Clear</button>
+      </div>
+    </section>
+
+    <section>
       <div class="actions">
         <button id="reset">Reset</button>
         <button id="save" class="primary" disabled>Save</button>
@@ -162,6 +173,7 @@ const img = new Image();
 let saved = null;          // {roi, contrast, brightness} as stored in the app
 let roi = [0, 0, 0, 0];    // current, possibly unsaved
 let threshold = 85;
+let digits = 0;
 let drag = null;
 let previewTimer = null;
 let previewSeq = 0;
@@ -366,13 +378,16 @@ async function preview() {
     $('crop').src = 'data:image/jpeg;base64,' + r.roi_image;
     $('crop').hidden = false;
     $('value').textContent = r.raw || 'No digits';
-    const cls = !r.raw ? 'bad' : r.confidence >= threshold ? 'ok' : 'warn';
+    const wrongDigits = digits && r.raw && r.raw.length !== digits;
+    const cls = !r.raw || wrongDigits ? 'bad' : r.confidence >= threshold ? 'ok' : 'warn';
     const bar = $('confBar');
     bar.style.width = r.confidence + '%';
     bar.style.background = `var(--${cls})`;
-    $('conf').innerHTML = r.raw
-      ? `Confidence <span class="${cls}">${r.confidence}%</span> (accepted from ${threshold}%)`
-      : '<span class="bad">The OCR found no digits in this box</span>';
+    $('conf').innerHTML = !r.raw
+      ? '<span class="bad">The OCR found no digits in this box</span>'
+      : wrongDigits
+        ? `<span class="bad">${r.raw.length} digits read, expected ${digits}.</span> Leave a little space around the digits.`
+        : `Confidence <span class="${cls}">${r.confidence}%</span> (accepted from ${threshold}%)`;
   } catch (err) {
     if (seq !== previewSeq) return;
     $('crop').hidden = true;
@@ -403,6 +418,24 @@ $('reset').addEventListener('click', () => {
   updateFields();
   schedulePreview();
   message('');
+});
+
+function showLastValue(value, time) {
+  $('lastValue').textContent = value ?? 'None yet';
+  $('lastTime').textContent = time ? 'Accepted ' + new Date(time * 1000).toLocaleString() : '';
+  $('resetLast').disabled = value == null;
+}
+
+$('resetLast').addEventListener('click', async () => {
+  if (!confirm('Forget the last accepted value? The next reading with the right number of digits ' +
+               'and enough confidence is accepted without the plausibility checks.')) return;
+  try {
+    await api('api/reset_last_value', {});
+    showLastValue(null, null);
+    message('Last value reset.', 'ok');
+  } catch (err) {
+    message(err.message, 'bad');
+  }
 });
 
 $('snapshot').addEventListener('click', async () => {
@@ -442,6 +475,8 @@ async function start() {
     const state = await api('api/state');
     $('title').textContent = 'ESPMeter – ' + state.meter_name;
     threshold = state.confidence_threshold;
+    digits = state.digits;
+    showLastValue(state.last_value, state.last_value_time);
     saved = {roi: state.roi, contrast: state.contrast, brightness: state.brightness};
     roi = [...state.roi];
     setAdjustments(state.contrast, state.brightness);

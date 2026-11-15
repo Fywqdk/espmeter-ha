@@ -18,7 +18,8 @@
   "confidence_threshold": 85,
   "device_class": "energy",
   "unit_of_measurement": "kWh",
-  "max_increase": 0,
+  "digits": 7,
+  "max_increase_per_hour": 30,
   "trigger_timeout": 30,
   "keep_images": 10,
   "log_level": "info"
