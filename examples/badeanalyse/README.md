@@ -171,9 +171,9 @@ python3 find_bade.py /share/espmeter/readings.csv --pris 0.85
   segment-motoren 14/12 kl. 15:25).
 - Virker også med en historik-CSV fra HA for `sensor.fjernvarme`, men tiderne bliver grovere.
 
-## Rørfølere: `varmtvand_esp8266.yaml`
+## Rørfølere: `varmtvand_esp8266.yaml` / `varmtvand_esp32.yaml`
 
-En selvstændig ESPHome-enhed (ESP8266) med DS18B20-følere på rørene med varmt vand.
+En selvstændig ESPHome-enhed (ESP8266 eller ESP32) med DS18B20-følere på rørene med varmt vand.
 Et bad kan så ses direkte på røret til det badeværelse, og samtidige bade kan skilles ad.
 
 **Ledninger** (én fælles 3-leder-bus, alle følere parallelt):
@@ -182,7 +182,7 @@ Et bad kan så ses direkte på røret til det badeværelse, og samtidige bade ka
 |---|---|
 | VDD (rød) | 3V3 |
 | GND (sort) | GND |
-| DATA (gul) | D2 / GPIO4 + 4,7 kΩ pull-up til 3V3 |
+| DATA (gul) | GPIO4 (D2 på ESP8266) + 4,7 kΩ pull-up til 3V3 |
 
 - Brug ikke parasitstrøm (VDD til GND). Det er ustabilt med mange følere.
 - Med lange ledninger (over ~10 m i alt) eller mange følere: sænk pull-up til 2,2 kΩ.
