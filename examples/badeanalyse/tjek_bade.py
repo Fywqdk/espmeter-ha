@@ -80,7 +80,8 @@ def run(histfiler, readings, fra, til, p=P, ignorer_maaler_huller=False):
                 st[k] = (nv, now)
                 trig = (k, fra_state, (nv, now))
         if not run_:
-            if trig is None: continue
+            # Uden en målerstand (før første aflæsning i readings.csv) kan intet bad måles
+            if trig is None or st['M'][0] is None: continue
             k, (fv, ft), (tv, tt) = trig
             if fv is None or tv is None: continue
             if k == 'H' and tv - fv >= p['stig']:
