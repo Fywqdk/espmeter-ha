@@ -27,6 +27,14 @@ blueprint:
       name: Sensorer
       icon: mdi:shower-head
       input:
+        rum:
+          name: Rum
+          description: >-
+            Navnet på badeværelset, fx "Lille bad". Lav én automation pr.
+            badeværelse - de kan dele måleren.
+          default: Bad
+          selector:
+            text: {}
         fugt_sensor:
           name: Luftfugtighed på badet
           selector:
@@ -174,7 +182,7 @@ blueprint:
         handlinger:
           name: Handlinger
           description: >-
-            Køres efter hvert bad. Du kan bruge {{ varighed }} (min),
+            Køres efter hvert bad. Du kan bruge {{ rum }}, {{ varighed }} (min),
             {{ vand_min }}, {{ tid_paa_badet }} (min), {{ energi }} (kWh),
             {{ pris }} (kr) og {{ start }} i fx en notifikation.
           default: []
@@ -193,6 +201,7 @@ triggers:
     entity_id: !input maaler
 
 variables:
+  rum: !input rum
   fugt_sensor: !input fugt_sensor
   temp_entitet: !input temp_entitet
   maaler: !input maaler
@@ -331,6 +340,7 @@ actions:
   - condition: "{{ energi >= min_kwh and brutto <= 40 }}"
   - event: badeanalyse_bad
     event_data:
+      rum: "{{ rum }}"
       start: "{{ start }}"
       slut: "{{ slut_ts | timestamp_local }}"
       varighed_min: "{{ varighed }}"
@@ -344,7 +354,7 @@ actions:
       startet_af: "{{ trigger.id }}"
   - action: logbook.log
     data:
-      name: Bad
+      name: "{{ rum }}"
       entity_id: !input fugt_sensor
       message: >-
         {{ start_ts | timestamp_custom('%H:%M') }}: vand ca. {{ varighed }} min,

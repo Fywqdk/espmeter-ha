@@ -121,7 +121,7 @@ def run(histfiler, readings, fra, til, p=P, ignorer_maaler_huller=False):
 
 def main():
     a = argparse.ArgumentParser(description='Finder bade med blueprintets regler')
-    a.add_argument('historik', nargs='+', help='historik-CSV(er) fra HA, og til sidst readings.csv')
+    a.add_argument('historik', nargs='+', help='én historik-CSV fra HA pr. badeværelse, og til sidst readings.csv')
     a.add_argument('--fra', default='2000-01-01T00:00', help='lokal tid, fx 2026-12-01T00:00')
     a.add_argument('--til', default='2100-01-01T00:00')
     for k, v in P.items():
@@ -129,10 +129,16 @@ def main():
     x = a.parse_args()
     p = {k: getattr(x, k) for k in P if k != 'aflaesning'} | {'aflaesning': True}
     *hist, readings = x.historik
-    res = run(hist, readings, tl(x.fra), tl(x.til), p)
-    print(f'{"Start":<12} {"":5} {"Vand":>5} {"På badet":>9} {"kWh":>6} {"Kr":>7}')
+    res = []
+    for h in hist:   # hvert badeværelse for sig, ligesom én automation pr. rum
+        rum = next(r[0] for r in list(csv.reader(open(h)))[1:] if r and r[0].startswith('sensor.'))
+        res += [b | {'rum': rum} for b in run([h], readings, tl(x.fra), tl(x.til), p)]
+    res.sort(key=lambda b: datetime.strptime('2026/' + b['start'], '%Y/%d/%m %H:%M').strftime('%m%d%H%M'))
+    flere = len(hist) > 1
+    print(f'{"Start":<12} {"":5} {"Vand":>5} {"På badet":>9} {"kWh":>6} {"Kr":>7}' + ('  Rum' if flere else ''))
     for b in res:
-        print(f"{b['start']}  {'' if b['talt'] else '(*)':5} {b['varighed']:>4}m {b['tid']:>8}m {b['energi']:>6} {b['pris']:>7}")
+        print(f"{b['start']}  {'' if b['talt'] else '(*)':5} {b['varighed']:>4}m {b['tid']:>8}m {b['energi']:>6} {b['pris']:>7}"
+              + (f"  {b['rum']}" if flere else ''))
     talt = [b for b in res if b['talt']]
     print(f"\n{len(talt)} bade, {sum(b['energi'] for b in talt):.1f} kWh, {sum(b['pris'] for b in talt):.2f} kr")
     if len(talt) < len(res):

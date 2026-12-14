@@ -58,10 +58,11 @@ Kopiér `badeanalyse_blueprint.yaml` til
 importere det fra GitHub-URL'en under *Indstillinger → Automatiseringer →
 Blueprints → Importér*, når filen ligger på main-branchen.
 
-Opret så en automation ud fra blueprintet og vælg:
+Opret så **én automation pr. badeværelse** ud fra blueprintet. De deler måleren. Vælg:
 
 | Input | Eksempel |
 |---|---|
+| Rum | `Lille bad` - står i logbogen, eventen og på sensorerne |
 | Luftfugtighed på badet | `sensor.icon2_humidity_9` |
 | Temperatur på badet | `climate.gt_lille_bad` - for en climate-entitet bruges `current_temperature` |
 | Fjernvarmemåler | `sensor.fjernvarme` |
@@ -78,7 +79,7 @@ data:
   message: "{{ varighed }} min under bruseren, {{ tid_paa_badet }} min på badet = {{ pris }} kr"
 ```
 
-Variabler: `varighed`, `tid_paa_badet` (min), `energi` (kWh), `pris` (kr), `start`.
+Variabler: `rum`, `varighed`, `tid_paa_badet` (min), `energi` (kWh), `pris` (kr), `start`.
 
 Hvert bad skrives også i logbogen, og der fyres en event `badeanalyse_bad`.
 
@@ -112,45 +113,39 @@ fanger den stadig læsefejl, men ikke et bad.
 
 ## Test
 
-Blueprintet er kørt i Home Assistant 2026.2 med rigtige data for 29/11 og 14/12.
-De 30 dage fra 14/11 er kørt med [`tjek_bade.py`](tjek_bade.py), som bruger
-samme regler. Den giver det samme som Home Assistant på de bade, der er kørt i
-begge (±1 kWh, fordi testen i HA lagde hændelser i samme minut sammen).
+Blueprintet er kørt i Home Assistant 2026.2 med rigtige data for flere bade.
+De 30 dage fra 14/11 er kørt for begge badeværelser med [`tjek_bade.py`](tjek_bade.py),
+som bruger samme regler. Den giver det samme som Home Assistant på de bade, der
+er kørt i begge (±1 kWh, fordi testen i HA lagde hændelser i samme minut sammen).
 
-```
-Start               Vand  På badet    kWh      Kr
-15/11 07:57          17m       64m    4.1    3.48
-15/11 19:26          10m       24m    4.0     3.4
-17/11 09:41          58m       83m   13.3    11.3
-19/11 20:12           7m       19m    3.2    2.72   ← to bade lige efter hinanden
-19/11 20:41          18m       29m    4.2    3.57   ←
-21/11 14:55          96m      142m   23.6   20.06
-29/11 16:50          94m       93m   22.9   19.46   aflæsninger afvist i 80 min - indhentet
-06/12 18:31          37m       78m    9.0    7.65
-07/12 22:06           6m       24m    1.8    1.53   for lavt: måleren havde huller
-10/12 22:46           9m       10m    2.7    2.29
-11/12 15:12          11m       24m    3.8    3.23
-13/12 20:21          27m       29m    6.7     5.7
-14/12 15:43          48m      107m   17.2   14.62
+| | Bade | Vand pr. bad | kWh | Kr (0,85 kr/kWh) |
+|---|---|---|---|---|
+| Lille bad | 13 | 6-96 min, typisk 10-50 | 116,5 | 99 |
+| Stort bad | 23 | 4-11 min | 45,1 | 38 |
+| **I alt** | **36** | | **161,6** | **137** |
 
-13 bade, 116.5 kWh, 99.01 kr     (0,85 kr/kWh)
-```
+Det lille badeværelse har de lange bade. Fx 21/11 (96 min vand, 142 min på badet,
+20 kr), 29/11 (94 min, 19 kr) og 14/12 (48 min vand, 107 min på badet, 15 kr). I det
+store er det korte morgenbade.
 
 - Alle fugtspring på 10 %-point eller mere blev fundet som bad. Ingen mindre spring
   (vinduer der lukkes o.l.) startede et bad.
 - Energien passer med `find_bade.py` (måleren alene) inden for ~1 kWh.
-- 5 bade (27/11 ×2, 2/12, 3/12, 9/12) kunne ikke måles, fordi EasyOCR næsten ingen
-  aflæsninger godkendte. Med segment-motoren (fra 14/12) er det ikke længere et problem.
-- Måleren viser også kortere varmt vand (2-3 kWh, 8-15 min) om morgenen uden fugtspring.
-  Det kan være et andet bad eller køkkenet - og tælles ikke.
+- 29/11 blev aflæsningerne afvist i 80 min (plausibilitetsgrænsen). Blueprintet venter,
+  til måleren har indhentet badet, når *Sidste aflæsning* er valgt.
+- 13 bade kunne ikke måles, fordi EasyOCR næsten ingen aflæsninger godkendte. Med
+  segment-motoren (fra 14/12) er det ikke længere et problem.
+- Badene overlappede kun én gang på 30 dage (2/12, uden måledata).
 
 Regn med ±1 kWh pr. bad (målerens opløsning) og ± et par minutter.
 
 Prøv selv med andre tærskler:
 
 ```bash
-python3 tjek_bade.py history.csv /share/espmeter/readings.csv --pris 0.85 --stig 8
+python3 tjek_bade.py lille_bad.csv stort_bad.csv /share/espmeter/readings.csv --pris 0.85 --stig 8
 ```
+
+Én historik-CSV pr. badeværelse (fugtsensoren og evt. climate-entiteten).
 
 ## Bagudrettet: `find_bade.py`
 
@@ -174,6 +169,8 @@ python3 find_bade.py /share/espmeter/readings.csv --pris 0.85
 
 - Den ved ikke, *hvem* der er i bad 😉
 - Andet varmt vand i samme periode (opvask) tæller med i badet.
+- Bader to på hver sit badeværelse samtidig, får begge hele målerstigningen - energien
+  tælles dobbelt. Måleren kan ikke skille dem ad.
 - To bade lige efter hinanden bliver ét, hvis fugten ikke når at falde imellem.
 - Genstartes Home Assistant midt i et bad, går det bad tabt.
 - Fugtsensoren melder kun hvert ~5. min. Starten registreres derfor typisk et

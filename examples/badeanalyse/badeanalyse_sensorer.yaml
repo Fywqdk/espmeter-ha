@@ -18,6 +18,7 @@ template:
         icon: mdi:shower-head
         state: "{{ trigger.event.data.pris_kr }}"
         attributes:
+          rum: "{{ trigger.event.data.rum }}"
           start: "{{ trigger.event.data.start }}"
           slut: "{{ trigger.event.data.slut }}"
           varighed_min: "{{ trigger.event.data.varighed_min }}"
@@ -98,6 +99,10 @@ template:
           {% elif trigger.id == 'midnat' and now().day == 1 %}0
           {% else %}{{ this.state | int(0) }}{% endif %}
         attributes:
+          rum: >-
+            {% if trigger.id == 'bad' and trigger.event.data.varighed_min | int(0) > this.state | int(0) %}{{ trigger.event.data.rum }}
+            {% elif trigger.id == 'midnat' and now().day == 1 %}
+            {% else %}{{ this.attributes.get('rum', '') }}{% endif %}
           start: >-
             {% if trigger.id == 'bad' and trigger.event.data.varighed_min | int(0) > this.state | int(0) %}{{ trigger.event.data.start }}
             {% elif trigger.id == 'midnat' and now().day == 1 %}
