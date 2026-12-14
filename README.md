@@ -146,6 +146,8 @@ If the edge of the box cuts a digit, the OCR may drop it or read an extra one.
 
 Every reading, accepted or not, is logged in `/share/espmeter/readings.csv`.
 
+See [docs/troubleshooting.md](docs/troubleshooting.md) if readings stop or look wrong.
+
 ## Running without the Supervisor
 
 On Home Assistant Container or Core installs, run the same image with Docker:
