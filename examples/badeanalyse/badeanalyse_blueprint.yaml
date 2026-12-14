@@ -10,8 +10,8 @@ blueprint:
     måleren ser varmt vand og fugten stiger inden for 10 min.
 
     **Slut:** fugten falder *Fugtfald* %-point fra toppen, eller temperaturen
-    falder *Temperaturfald* °C (vindue/dør åbnes) - og måleren har ikke set varmt
-    vand i *Pause* minutter, så den har indhentet badet.
+    falder *Temperaturfald* °C (vindue/dør åbnes) - og måleren har aflæst i
+    *Pause* minutter uden varmt vand, så den har indhentet badet.
 
     **Energi:** målerstigning fra før badet til slut, minus basisforbruget
     (gulvvarme) i samme periode.
@@ -54,6 +54,19 @@ blueprint:
             entity:
               filter:
                 domain: sensor
+        aflaesning:
+          name: Sidste aflæsning (anbefales)
+          description: >-
+            Tidspunkt for målerens sidste godkendte aflæsning, fx
+            sensor.fjernvarme_last_reading fra ESPMeter. Så ved blueprintet, om
+            måleren er tavs fordi vandet er slukket, eller fordi aflæsningerne
+            bliver afvist - og venter til måleren har indhentet badet.
+          default: ""
+          selector:
+            entity:
+              filter:
+                domain: sensor
+                device_class: timestamp
     pris_og_basis:
       name: Pris og basisforbrug
       icon: mdi:cash
@@ -129,7 +142,7 @@ blueprint:
             number: {min: 3, max: 30, step: 1, unit_of_measurement: kW}
         pause_min:
           name: Pause
-          description: Så længe uden varmt vand på måleren, før badet kan slutte
+          description: Så længe måleren skal have aflæst uden varmt vand, før badet kan slutte
           default: 8
           selector:
             number: {min: 4, max: 30, step: 1, unit_of_measurement: min}
@@ -151,7 +164,7 @@ blueprint:
         max_min:
           name: Længste bad
           description: Sikkerhed - et bad afsluttes senest efter så lang tid
-          default: 150
+          default: 180
           selector:
             number: {min: 30, max: 300, step: 10, unit_of_measurement: min}
     handlinger_gruppe:
@@ -183,6 +196,7 @@ variables:
   fugt_sensor: !input fugt_sensor
   temp_entitet: !input temp_entitet
   maaler: !input maaler
+  aflaesning: !input aflaesning
   pris_tal: !input pris
   pris_entitet: !input pris_entitet
   basis_tal: !input basis_kw
@@ -210,7 +224,7 @@ conditions:
   - condition: template
     value_template: >-
       {% if trigger.id == 'fugt' %}{{ d >= fugt_stigning }}
-      {% else %}{{ 0 < d <= 25 and (d >= 2 or kw >= varme_kw) }}{% endif %}
+      {% else %}{{ 0 < d <= 25 and kw >= varme_kw }}{% endif %}
 
 actions:
   - variables:
@@ -230,7 +244,7 @@ actions:
   # Startet af måleren: kun et bad, hvis fugten også stiger (ellers køkken o.l.)
   - if: "{{ fra_maaler }}"
     then:
-      - wait_template: "{{ states(fugt_sensor) | float(0) >= fugt0 + fugt_stigning / 2 }}"
+      - wait_template: "{{ states(fugt_sensor) | float(0) >= fugt0 + fugt_stigning }}"
         timeout: "{{ 10 * min_s }}"
         continue_on_timeout: false
 
@@ -265,7 +279,7 @@ actions:
                     and is_number(t.from_state.state) and is_number(t.to_state.state) %}
                 {%- set dd = t.to_state.state | float - t.from_state.state | float %}
                 {%- set s = (t.to_state.last_changed - t.from_state.last_changed).total_seconds() %}
-                {{- 0 < dd <= 25 and (dd >= 2 or dd / ([s, 0.03 * 60 * min_s] | max) * 60 * min_s >= varme_kw) }}
+                {{- 0 < dd <= 25 and dd / ([s, 0.03 * 60 * min_s] | max) * 60 * min_s >= varme_kw }}
               {%- else %}{{ false }}{% endif %}
         - variables:
             top: "{{ [top, fugt] | max if fugt is not none else top }}"
@@ -277,10 +291,12 @@ actions:
                  or (temp is not none and temp_top > -99 and temp <= temp_top - temp_fald) }}
         - variables:
             fald_ts: "{{ nu if faldet and fald_ts == 0 else fald_ts }}"
+            # Tid for målerens seneste aflæsning. Uden sensoren: nu
+            aflaest: "{{ as_timestamp(states(aflaesning), nu) if aflaesning else nu }}"
       until:
         - condition: template
           value_template: >-
-            {{ (faldet and nu - sidst_varm >= pause_min * min_s)
+            {{ (faldet and aflaest - sidst_varm >= pause_min * min_s)
                or nu - start_ts >= max_min * min_s }}
 
   # Regn badet ud. Måleren har set "Pause" min uden varmt vand, så den har indhentet badet.

@@ -8,7 +8,8 @@ man var på badet, hvor meget varme der blev brugt, og hvad det kostede.
 |---|---|
 | [`badeanalyse_blueprint.yaml`](badeanalyse_blueprint.yaml) | **Blueprint** - du vælger sensorerne i UI'et |
 | [`badeanalyse_sensorer.yaml`](badeanalyse_sensorer.yaml) | Valgfri pakke med sensorer: sidste bad, i dag, denne måned, månedens længste bad |
-| [`find_bade.py`](find_bade.py) | Script der finder bade bagudrettet i `readings.csv` |
+| [`tjek_bade.py`](tjek_bade.py) | Kører blueprintets regler på historik (fugt + `readings.csv`) - til at prøve tærskler af |
+| [`find_bade.py`](find_bade.py) | Finder varmt vand bagudrettet i `readings.csv` alene |
 
 Forudsætter, at varmt vand kommer fra en **gennemstrømsunit** på fjernvarmen,
 og at der er en fugtsensor på badet, fx Danfoss Icon2 via Zigbee2MQTT. Unitten
@@ -27,14 +28,15 @@ temp °C 21.5 → 21.9 → 22.4 → 22.7 → 23.1 → 22.1 → 21.1 → 20.5
 ```
 
 1. **Start:** fugten springer mindst 10 %-point i én måling. Badet starter også,
-   hvis måleren ser varmt vand, og fugten stiger inden for 10 min.
+   hvis måleren ser varmt vand, og fugten derefter stiger 10 %-point inden for 10 min.
    Når et vindue lukkes, stiger fugten kun 5-10, så det tæller ikke.
 2. **Under badet** følges højeste fugt og temperatur og sidste "varmtvandstrin"
    på måleren. Et trin er varmt vand, hvis effekten siden forrige trin er over 8 kW.
    Gulvvarmen giver ~1 kWh hver 25. min (~2,5 kW), et bad ~1 kWh hver aflæsning (3,4 min).
 3. **Slut:** fugten falder 3 %-point, **eller** temperaturen falder 1 °C fra toppen
-   (døren eller vinduet åbnes). Samtidig skal måleren have været uden varmt vand
-   i 8 min, så den har nået at registrere hele badet.
+   (døren eller vinduet åbnes). Samtidig skal måleren have **aflæst** i 8 min uden
+   varmt vand, så den har nået at registrere hele badet. Er aflæsningerne afvist
+   (fx af plausibilitetsgrænsen) eller ulæselige, venter den, til måleren er med igen.
 4. **Energi** = målerstigning fra før badet til slut − basisforbrug × tid.
    **Pris** = energi × kr/kWh.
 
@@ -63,6 +65,7 @@ Opret så en automation ud fra blueprintet og vælg:
 | Luftfugtighed på badet | `sensor.icon2_humidity_9` |
 | Temperatur på badet | `climate.gt_lille_bad` - for en climate-entitet bruges `current_temperature` |
 | Fjernvarmemåler | `sensor.fjernvarme` |
+| Sidste aflæsning | `sensor.fjernvarme_last_reading` - anbefales. Uden den kan et bad slutte, før måleren har indhentet det |
 | Pris pr. kWh | Inkl. moms og afgifter, eller vælg en entitet med prisen |
 | Basisforbrug | ~2,5 kW (målt 14/12). Er det koldt og bruger gulvvarmen mere, så sæt det op. 0,5 kW forkert giver ca. 0,3 kWh fejl pr. bad |
 
@@ -109,15 +112,45 @@ fanger den stadig læsefejl, men ikke et bad.
 
 ## Test
 
-Blueprintet er kørt i Home Assistant 2026.2. Testen afspillede de rigtige
-fugt-, temperatur- og målerdata (`readings.csv`, kun OK-aflæsninger, som HA ser dem):
+Blueprintet er kørt i Home Assistant 2026.2 med rigtige data for 29/11 og 14/12.
+De 30 dage fra 14/11 er kørt med [`tjek_bade.py`](tjek_bade.py), som bruger
+samme regler. Den giver det samme som Home Assistant på de bade, der er kørt i
+begge (±1 kWh, fordi testen i HA lagde hændelser i samme minut sammen).
 
-| Bad | Måleren (aflæst i hånden) | Fundet af blueprintet |
-|---|---|---|
-| 13/12 ~20:15 | vand ~20:15-20:40, ~6 kWh | 27 min vand, 5,8 kWh = 4,93 kr, 29 min på badet |
-| 14/12 ~15:42 | vand 15:42-16:31, ~16 kWh | 48 min vand, 17,2 kWh = 14,62 kr, 108 min på badet |
+```
+Start               Vand  På badet    kWh      Kr
+15/11 07:57          17m       64m    4.1    3.48
+15/11 19:26          10m       24m    4.0     3.4
+17/11 09:41          58m       83m   13.3    11.3
+19/11 20:12           7m       19m    3.2    2.72   ← to bade lige efter hinanden
+19/11 20:41          18m       29m    4.2    3.57   ←
+21/11 14:55          96m      142m   23.6   20.06
+29/11 16:50          94m       93m   22.9   19.46   aflæsninger afvist i 80 min - indhentet
+06/12 18:31          37m       78m    9.0    7.65
+07/12 22:06           6m       24m    1.8    1.53   for lavt: måleren havde huller
+10/12 22:46           9m       10m    2.7    2.29
+11/12 15:12          11m       24m    3.8    3.23
+13/12 20:21          27m       29m    6.7     5.7
+14/12 15:43          48m      107m   17.2   14.62
 
-(Pris ved 0,85 kr/kWh.) Regn med ±1 kWh pr. bad (målerens opløsning) og ± et par minutter.
+13 bade, 116.5 kWh, 99.01 kr     (0,85 kr/kWh)
+```
+
+- Alle fugtspring på 10 %-point eller mere blev fundet som bad. Ingen mindre spring
+  (vinduer der lukkes o.l.) startede et bad.
+- Energien passer med `find_bade.py` (måleren alene) inden for ~1 kWh.
+- 5 bade (27/11 ×2, 2/12, 3/12, 9/12) kunne ikke måles, fordi EasyOCR næsten ingen
+  aflæsninger godkendte. Med segment-motoren (fra 14/12) er det ikke længere et problem.
+- Måleren viser også kortere varmt vand (2-3 kWh, 8-15 min) om morgenen uden fugtspring.
+  Det kan være et andet bad eller køkkenet - og tælles ikke.
+
+Regn med ±1 kWh pr. bad (målerens opløsning) og ± et par minutter.
+
+Prøv selv med andre tærskler:
+
+```bash
+python3 tjek_bade.py history.csv /share/espmeter/readings.csv --pris 0.85 --stig 8
+```
 
 ## Bagudrettet: `find_bade.py`
 
