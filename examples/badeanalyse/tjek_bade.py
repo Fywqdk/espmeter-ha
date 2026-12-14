@@ -51,8 +51,12 @@ def run(histfiler, readings, fra, til, p=P, ignorer_maaler_huller=False):
         var = vand if vand >= 5 else ve
         tid = round(((r['fald_ts'] or now) - r['start']) / 60)
         ok = energi >= p['min_kwh'] and brutto <= 40
-        res.append(dict(ts=r['start'], start=fmt(r['start']), varighed=var, vand=vand, tid=tid, energi=energi, pris=round(energi * p['pris'], 2),
-                        brutto=brutto, af=r['af'], talt=ok, top=r['top']))
+        # Godkendte aflæsninger under badet i forhold til forventet (én pr. 3,4 min).
+        # Under halvdelen: måleren havde huller, så energien kan ikke måles.
+        forventet = max((now - r['start']) / 204, 1)
+        uden_data = not ok and r.get('aflaest', 0) / forventet < 0.5
+        res.append(dict(ts=r['start'], slut_ts=now, top_ts=r.get('top_ts', r['start']), start=fmt(r['start']), varighed=var, vand=vand, tid=tid, energi=energi, pris=round(energi * p['pris'], 2),
+                        brutto=brutto, af=r['af'], talt=ok, uden_data=uden_data, top=r['top']))
     i, now = 0, fra
     while i < len(ev) or run_:
         # næste hændelse eller tick (60 s) mens et bad følges
@@ -74,6 +78,7 @@ def run(histfiler, readings, fra, til, p=P, ignorer_maaler_huller=False):
                     st['Hraw'] = x
                 if k == 'M':
                     st['R'] = now
+                    if run_: run_['aflaest'] = run_.get('aflaest', 0) + 1
                     if x == old_v:
                         if run_ and not run_.get('venter'): trig = None; run_['wake'] = now - 60 + 0.001
                         continue
@@ -111,15 +116,40 @@ def run(histfiler, readings, fra, til, p=P, ignorer_maaler_huller=False):
             (fv, ft), (tv, tt) = trig[1], trig[2]
             d, kw = kw_of(fv, tv, ft, tt)
             varm = 0 < d <= 25 and kw >= p['varme_kw']
-        if fugt is not None: r['top'] = max(r['top'], fugt)
+        if fugt is not None and fugt > r['top']: r['top'], r['top_ts'] = fugt, now
         if temp is not None: r['ttop'] = max(r['ttop'], temp)
         if varm: r['sidst_varm'] = now
         faldet = (fugt is not None and fugt <= r['top'] - p['fald']) or (temp is not None and r['ttop'] > -99 and temp <= r['ttop'] - p['tfald'])
         if faldet and not r['fald_ts']: r['fald_ts'] = now
         aflaest = st['R'] if p['aflaesning'] else now
-        if (faldet and aflaest - r['sidst_varm'] >= p['pause'] * 60) or now - r['start'] >= p['max_min'] * 60:
+        if (faldet and aflaest - max(r['sidst_varm'], r['start']) >= p['pause'] * 60) or now - r['start'] >= p['max_min'] * 60:
             finish(now); run_ = None
     return res
+
+def fordel_samtidige(res, p):
+    """Bade i hver sit rum på samme tid deler én måler: hver automation får hele
+    stigningen. Tæl energien én gang og fordel den efter, hvor længe fugten steg i
+    hvert rum (start til fugt-top) - det bedste bud på, hvor længe vandet løb."""
+    grupper = []
+    for b in res:
+        if grupper and b['ts'] < max(x['slut_ts'] for x in grupper[-1]) and b['rum'] not in {x['rum'] for x in grupper[-1]}:
+            grupper[-1].append(b)
+        else:
+            grupper.append([b])
+    for g in grupper:
+        if len(g) < 2:
+            continue
+        samlet = max(b['energi'] for b in g)   # vinduerne dækker begge bade
+        vaegt = {id(b): max(b['top_ts'] - b['ts'], 60) for b in g}
+        total = sum(vaegt.values())
+        for b in g:
+            b['energi'] = round(samlet * vaegt[id(b)] / total, 1)
+            b['pris'] = round(b['energi'] * p['pris'], 2)
+            b['varighed'] = round(vaegt[id(b)] / 60)   # målerens trin er fælles - brug fugten
+            b['talt'] = b['energi'] >= p['min_kwh']
+            b['uden_data'] = b['uden_data'] and not b['talt']
+            b['samtidig'] = True
+
 
 def main():
     a = argparse.ArgumentParser(description='Finder bade med blueprintets regler')
@@ -136,29 +166,39 @@ def main():
         rum = Path(h).stem   # filnavnet er rummets navn, fx lille.csv -> "lille"
         res += [b | {'rum': rum} for b in run([h], readings, tl(x.fra), tl(x.til), p)]
     res.sort(key=lambda b: b['ts'])
+    fordel_samtidige(res, p)
     flere = len(hist) > 1
     print(f'{"Start":<12} {"":5} {"Vand":>5} {"På badet":>9} {"kWh":>6} {"Kr":>7}' + ('  Rum' if flere else ''))
     for b in res:
-        print(f"{b['start']}  {'' if b['talt'] else '(*)':5} {b['varighed']:>4}m {b['tid']:>8}m {b['energi']:>6} {b['pris']:>7}"
+        mrk = ('' if b['talt'] else '(?)' if b['uden_data'] else '(*)') + (' (2)' if b.get('samtidig') else '')
+        print(f"{b['start']}  {mrk:5} {b['varighed']:>4}m {b['tid']:>8}m {b['energi']:>6} {b['pris']:>7}"
               + (f"  {b['rum']}" if flere else ''))
-    if len(res) > sum(b['talt'] for b in res):
-        print('(*) ikke talt: under mindste energi - fugt uden varmt vand, eller måleren havde huller')
+    if any(b.get('samtidig') for b in res):
+        print('(2) samtidigt med et bad i et andet rum - energien er delt mellem dem')
+    if any(b['uden_data'] for b in res):
+        print('(?) ikke talt: fundet ud fra fugten, men måleren havde huller - ingen varmedata')
+    if any(not b['talt'] and not b['uden_data'] for b in res):
+        print('(*) ikke talt: måleren virkede, men under mindste energi - fugt uden (meget) varmt vand')
 
     # Samlet pr. badeværelse (kun talte bade)
     def tid(m):
         return f'{m // 60}t {m % 60:02d}m' if m >= 60 else f'{m}m'
-    def linje(navn, bade):
+    def linje(navn, alle):
+        bade = [b for b in alle if b['talt']]
         n = len(bade)
         vand, paa = sum(b['varighed'] for b in bade), sum(b['tid'] for b in bade)
         kwh, kr = sum(b['energi'] for b in bade), sum(b['pris'] for b in bade)
         snit = f'{kr / n:>8.2f}' if n else f'{"-":>8}'
-        print(f'{navn:<12} {n:>5} {tid(vand):>9} {tid(paa):>9} {kwh:>7.1f} {kr:>8.2f} {snit}')
-    talt = [b for b in res if b['talt']]
-    print(f'\n{"Samlet":<12} {"Bade":>5} {"Vand":>9} {"På badet":>9} {"kWh":>7} {"Kr":>8} {"Kr/bad":>8}')
+        ud = [b for b in alle if b['uden_data']]
+        print(f'{navn:<12} {n:>5} {tid(vand):>9} {tid(paa):>9} {kwh:>7.1f} {kr:>8.2f} {snit}   '
+              f'{len(ud):>5} {tid(sum(b["tid"] for b in ud)):>9}')
+    print(f'\n{"Samlet":<12} {"Bade":>5} {"Vand":>9} {"På badet":>9} {"kWh":>7} {"Kr":>8} {"Kr/bad":>8}   '
+          f'{"Uden varmedata (?)":>15}')
+    print(f'{"":<64}{"Bade":>5} {"På badet":>9}')
     for rum in dict.fromkeys(b['rum'] for b in res):
-        linje(rum, [b for b in talt if b['rum'] == rum])
+        linje(rum, [b for b in res if b['rum'] == rum])
     if flere:
-        linje('I alt', talt)
+        linje('I alt', res)
 
 
 if __name__ == '__main__':

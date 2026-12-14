@@ -305,7 +305,7 @@ actions:
       until:
         - condition: template
           value_template: >-
-            {{ (faldet and aflaest - sidst_varm >= pause_min * min_s)
+            {{ (faldet and aflaest - ([sidst_varm, start_ts] | max) >= pause_min * min_s)
                or nu - start_ts >= max_min * min_s }}
 
   # Regn badet ud. Måleren har set "Pause" min uden varmt vand, så den har indhentet badet.
