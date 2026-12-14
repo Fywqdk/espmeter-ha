@@ -171,6 +171,39 @@ python3 find_bade.py /share/espmeter/readings.csv --pris 0.85
   segment-motoren 14/12 kl. 15:25).
 - Virker også med en historik-CSV fra HA for `sensor.fjernvarme`, men tiderne bliver grovere.
 
+## Rørfølere: `varmtvand_esp8266.yaml`
+
+En selvstændig ESPHome-enhed (ESP8266) med DS18B20-følere på rørene med varmt vand.
+Et bad kan så ses direkte på røret til det badeværelse, og samtidige bade kan skilles ad.
+
+**Ledninger** (én fælles 3-leder-bus, alle følere parallelt):
+
+| DS18B20 | ESP8266 |
+|---|---|
+| VDD (rød) | 3V3 |
+| GND (sort) | GND |
+| DATA (gul) | D2 / GPIO4 + 4,7 kΩ pull-up til 3V3 |
+
+- Brug ikke parasitstrøm (VDD til GND). Det er ustabilt med mange følere.
+- Med lange ledninger (over ~10 m i alt) eller mange følere: sænk pull-up til 2,2 kΩ.
+- Monter føleren tæt mod røret med strips, gerne med varmeledningspasta, og isoler udenpå.
+  Det er stigningen, der skal bruges, ikke den præcise vandtemperatur.
+
+**Første opstart:**
+
+1. Opret i `secrets.yaml`: `wifi_ssid`, `wifi_password`, `varmtvand_api_key`
+   (generér med `openssl rand -base64 32`), `varmtvand_ota_password` og
+   `varmtvand_ap_password`.
+2. Ret `board:` (`d1_mini` for Wemos D1 mini, `nodemcuv2` for NodeMCU) og flash via USB.
+3. I loggen står `Found devices:` med en adresse (`0x...`) for hver føler.
+4. Find ud af, hvilken føler der sidder hvor: tilslut dem én ad gangen, eller hold
+   en føler i hånden ad gangen og se, hvilken der stiger. Du kan også åbne én hane ad gangen.
+5. Skriv adresserne ind i stedet for `0x000...01` osv. Slet de poster, du ikke bruger,
+   eller kopiér flere.
+
+Følerne måles hvert 5. sekund, men sendes kun til HA ved en ændring på 0,2 °C, eller
+mindst hvert 5. minut. En badestart kan derfor ses inden for få sekunder.
+
 ## Begrænsninger
 
 - Den ved ikke, *hvem* der er i bad 😉
