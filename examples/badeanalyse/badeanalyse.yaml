@@ -1,0 +1,438 @@
+# ---------------------------------------------------------------------------
+# Badeanalyse - finder bade ud fra luftfugtighed + fjernvarme (ESPMeter)
+#
+# Lægges i /config/packages/badeanalyse.yaml (se README.md).
+#
+# Ret disse entity-id'er med søg/erstat, hvis dine hedder noget andet:
+#   sensor.badevaerelse_luftfugtighed  -> Danfoss Icon2-fugtsensoren på badet
+#   sensor.fjernvarme                  -> ESPMeter-måleren (kWh)
+#   sensor.fjernvarme_last_reading     -> ESPMeter "Last reading"
+#
+# Sådan virker det:
+#   Start: fugten stiger hurtigt (>= 5 %-point over 10 min).
+#   Under badet: højeste fugt og sidste "varmtvandstrin" på måleren gemmes.
+#   Slut: fugten falder igen, og måleren har ikke set varmt vand i 8 min
+#         (eller intet er sket i 15 min).
+#   10 min efter slut: energi = målerstigning over hele vinduet
+#         minus basisforbrug (gulvvarme) x vinduets længde.
+# ---------------------------------------------------------------------------
+
+input_boolean:
+  badeanalyse_bad_igang:
+    name: Badeanalyse - bad i gang
+    icon: mdi:shower-head
+
+input_number:
+  # Sæt prisen i UI'et (Indstillinger -> Enheder -> Hjælpere). Inkl. moms og afgifter.
+  fjernvarme_pris:
+    name: Fjernvarmepris
+    min: 0
+    max: 5
+    step: 0.01
+    unit_of_measurement: kr/kWh
+    mode: box
+    icon: mdi:cash
+  # Basisforbrug (gulvvarme), løbende gennemsnit. Opdateres automatisk.
+  badeanalyse_basis_kw:
+    name: Badeanalyse - basisforbrug
+    min: 0
+    max: 20
+    step: 0.01
+    unit_of_measurement: kW
+    mode: box
+  badeanalyse_fugt_top:
+    name: Badeanalyse - højeste fugt
+    min: 0
+    max: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    mode: box
+  badeanalyse_maaler_start:
+    name: Badeanalyse - målerstand ved start
+    min: 0
+    max: 99999999
+    step: 1
+    unit_of_measurement: kWh
+    mode: box
+
+input_datetime:
+  badeanalyse_start:
+    name: Badeanalyse - start
+    has_date: true
+    has_time: true
+  badeanalyse_fugt_top_tid:
+    name: Badeanalyse - tid for højeste fugt
+    has_date: true
+    has_time: true
+  badeanalyse_maaler_tid:
+    name: Badeanalyse - tid for målerstand ved start
+    has_date: true
+    has_time: true
+  badeanalyse_varme_start:
+    name: Badeanalyse - varmt vand startede
+    has_date: true
+    has_time: true
+  badeanalyse_varme_sidst:
+    name: Badeanalyse - varmt vand sidst set
+    has_date: true
+    has_time: true
+
+sensor:
+  # Laveste fugt de sidste 10 min - "før"-niveauet, som stigningen måles imod
+  - platform: statistics
+    name: Badeanalyse fugt min 10m
+    unique_id: badeanalyse_fugt_min_10m
+    entity_id: sensor.badevaerelse_luftfugtighed
+    state_characteristic: value_min
+    max_age:
+      minutes: 10
+    sampling_size: 500
+    keep_last_sample: true
+  # Målerstanden ca. 15 min tilbage (og hvornår), så starten af badet kommer med,
+  # selvom fugten reagerer lidt efter vandet
+  - platform: statistics
+    name: Badeanalyse fjernvarme min 15m
+    unique_id: badeanalyse_fjernvarme_min_15m
+    entity_id: sensor.fjernvarme
+    state_characteristic: value_min
+    max_age:
+      minutes: 15
+    sampling_size: 500
+    keep_last_sample: true
+  - platform: statistics
+    name: Badeanalyse fjernvarme aeldste 15m
+    unique_id: badeanalyse_fjernvarme_aeldste_15m
+    entity_id: sensor.fjernvarme
+    state_characteristic: datetime_oldest
+    max_age:
+      minutes: 15
+    sampling_size: 500
+    keep_last_sample: true
+
+automation:
+  # -------------------------------------------------------------------------
+  # Hvert trin på måleren: er det varmt vand (> 8 kW) eller basis (gulvvarme)?
+  # Effekten regnes som stigning / tid siden forrige trin. Basis giver ca. 1 kWh
+  # hver 25. min (~2,4 kW), et bad 1-2 kWh hver 3,4. min (25-35 kW).
+  # -------------------------------------------------------------------------
+  - id: badeanalyse_varme
+    alias: "Badeanalyse: varmt vand og basisforbrug"
+    mode: queued
+    max: 20
+    triggers:
+      - trigger: state
+        entity_id: sensor.fjernvarme
+    conditions:
+      - "{{ is_number(trigger.from_state.state) and is_number(trigger.to_state.state) }}"
+    variables:
+      varme_kw: 8        # effekt der tolkes som varmt vand
+      basis_max_kw: 6    # trin under dette bruges til basisforbruget
+      d: "{{ trigger.to_state.state | float - trigger.from_state.state | float }}"
+      timer: >-
+        {{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() / 3600 }}
+      kw: "{{ d / ([timer, 0.03] | max) }}"
+      nu: "{{ now().timestamp() }}"
+      varme_sidst: "{{ state_attr('input_datetime.badeanalyse_varme_sidst', 'timestamp') | float(0) }}"
+    actions:
+      - choose:
+          # Varmt vand. Store spring (> 25 kWh) er "Clear" i web-UI'et e.l. - ignoreres.
+          - conditions: "{{ 0 < d <= 25 and kw >= varme_kw }}"
+            sequence:
+              - if: "{{ nu - varme_sidst > 600 }}"
+                then:
+                  # Første varme trin: vandet startede typisk ét aflæsningsinterval før
+                  - action: input_datetime.set_datetime
+                    target:
+                      entity_id: input_datetime.badeanalyse_varme_start
+                    data:
+                      timestamp: "{{ nu - 180 }}"
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.badeanalyse_varme_sidst
+                data:
+                  timestamp: "{{ nu }}"
+          # Basis: glidende gennemsnit, kun når der ikke er bad i gang
+          - conditions:
+              - "{{ 0 < d <= 3 and kw < basis_max_kw }}"
+              - condition: state
+                entity_id: input_boolean.badeanalyse_bad_igang
+                state: "off"
+            sequence:
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.badeanalyse_basis_kw
+                data:
+                  value: >-
+                    {% set gl = states('input_number.badeanalyse_basis_kw') | float(0) %}
+                    {{ (kw if gl == 0 else 0.85 * gl + 0.15 * kw) | round(2) }}
+
+  # -------------------------------------------------------------------------
+  # Finder start og slut på badet ud fra fugten (og varmt vand fra måleren)
+  # -------------------------------------------------------------------------
+  - id: badeanalyse_find_bad
+    alias: "Badeanalyse: find bad"
+    mode: queued
+    max: 20
+    max_exceeded: silent
+    trigger_variables:
+      fugt_stigning: 5   # %-point stigning over 10 min der starter et bad
+    triggers:
+      - trigger: template
+        id: start
+        value_template: >-
+          {{ states('sensor.badevaerelse_luftfugtighed') | float(0)
+             - states('sensor.badeanalyse_fugt_min_10m') | float(999) >= fugt_stigning }}
+      - trigger: state
+        id: fugt
+        entity_id: sensor.badevaerelse_luftfugtighed
+      - trigger: time_pattern
+        id: tick
+        minutes: /1
+    variables:
+      fugt_fald: 3          # %-point fald fra toppen = vandet er slukket
+      varme_pause_min: 8    # så længe uden varmt vand på måleren før slut
+      stille_min: 15        # slut, hvis hverken fugt eller varme har ændret sig så længe
+      max_bad_min: 90       # sikkerhed: et bad slutter senest efter dette
+      igang: "{{ is_state('input_boolean.badeanalyse_bad_igang', 'on') }}"
+      fugt: "{{ states('sensor.badevaerelse_luftfugtighed') | float(0) }}"
+      top: "{{ states('input_number.badeanalyse_fugt_top') | float(0) }}"
+      nu: "{{ now().timestamp() }}"
+      ts_start: "{{ state_attr('input_datetime.badeanalyse_start', 'timestamp') | float(0) }}"
+      ts_top: "{{ state_attr('input_datetime.badeanalyse_fugt_top_tid', 'timestamp') | float(0) }}"
+      ts_varme_start: "{{ state_attr('input_datetime.badeanalyse_varme_start', 'timestamp') | float(0) }}"
+      ts_varme: "{{ state_attr('input_datetime.badeanalyse_varme_sidst', 'timestamp') | float(0) }}"
+    actions:
+      - choose:
+          # --- Start ---
+          - conditions: "{{ trigger.id == 'start' and not igang }}"
+            sequence:
+              - variables:
+                  # Kom varmt vand lidt før fugten steg, regnes badet fra da
+                  start: "{{ [nu, ts_varme_start] | min if nu - ts_varme_start < 600 else nu }}"
+                  m_start: "{{ states('sensor.badeanalyse_fjernvarme_min_15m') }}"
+                  m_tid: >-
+                    {{ [as_timestamp(states('sensor.badeanalyse_fjernvarme_aeldste_15m'), 0),
+                        nu - 900] | max }}
+              - condition: "{{ is_number(m_start) }}"
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.badeanalyse_maaler_start
+                data:
+                  value: "{{ m_start }}"
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.badeanalyse_maaler_tid
+                data:
+                  timestamp: "{{ m_tid }}"
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.badeanalyse_start
+                data:
+                  timestamp: "{{ start }}"
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.badeanalyse_fugt_top
+                data:
+                  value: "{{ fugt }}"
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.badeanalyse_fugt_top_tid
+                data:
+                  timestamp: "{{ nu }}"
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.badeanalyse_bad_igang
+
+          # --- Fugten stiger stadig: gem ny top ---
+          - conditions: "{{ trigger.id == 'fugt' and igang and fugt > top }}"
+            sequence:
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.badeanalyse_fugt_top
+                data:
+                  value: "{{ fugt }}"
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.badeanalyse_fugt_top_tid
+                data:
+                  timestamp: "{{ nu }}"
+
+          # --- Slut? ---
+          - conditions:
+              - "{{ trigger.id == 'tick' and igang }}"
+              - >-
+                {% set sidst = [ts_top, ts_varme] | max %}
+                {{ (fugt <= top - fugt_fald and nu - ts_varme >= varme_pause_min * 60)
+                   or nu - sidst >= stille_min * 60
+                   or nu - ts_start >= max_bad_min * 60 }}
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.badeanalyse_bad_igang
+              - action: script.turn_on
+                target:
+                  entity_id: script.badeanalyse_beregn
+                data:
+                  variables:
+                    start_ts: "{{ ts_start }}"
+                    # Slut = seneste af fugt-toppen og sidste varme trin under badet
+                    slut_ts: >-
+                      {{ [ts_top, ts_varme if ts_varme >= ts_start else 0, ts_start] | max }}
+                    maaler_start: "{{ states('input_number.badeanalyse_maaler_start') | float }}"
+                    maaler_tid: "{{ state_attr('input_datetime.badeanalyse_maaler_tid', 'timestamp') | float }}"
+
+script:
+  # Venter til måleren har indhentet badet og regner så energi og pris ud
+  badeanalyse_beregn:
+    alias: "Badeanalyse: beregn bad"
+    mode: queued
+    max: 10
+    fields:
+      start_ts:
+        description: Badets start (unix-tid)
+      slut_ts:
+        description: Badets slut (unix-tid)
+      maaler_start:
+        description: Målerstand før badet (kWh)
+      maaler_tid:
+        description: Tidspunkt for målerstanden før badet (unix-tid)
+    sequence:
+      # 10 min = ca. 3 aflæsninger, så afviste/forsinkede trin også er kommet med
+      - delay: "00:10:00"
+      - variables:
+          min_kwh: 1.0     # mindre end dette tælles ikke som et bad
+          unit_kw: 30      # gennemstrømsunittens effekt, til varighed ud fra energi
+          m_slut: "{{ states('sensor.fjernvarme') }}"
+          t_slut: "{{ as_timestamp(states('sensor.fjernvarme_last_reading'), now().timestamp()) }}"
+      - condition: "{{ is_number(m_slut) }}"
+      - variables:
+          basis: "{{ states('input_number.badeanalyse_basis_kw') | float(0) }}"
+          timer: "{{ (t_slut - maaler_tid | float) / 3600 }}"
+          brutto: "{{ m_slut | float - maaler_start | float }}"
+          energi: "{{ [brutto - basis * timer, 0] | max | round(1) }}"
+          varighed: "{{ ((slut_ts | float - start_ts | float) / 60) | round(0) | int }}"
+          varighed_energi: "{{ (energi / unit_kw * 60) | round(0) | int }}"
+          pris: "{{ (energi * states('input_number.fjernvarme_pris') | float(0)) | round(2) }}"
+      # Fugt uden varmt vand (tøjtørring o.l.) og "Clear"-spring tælles ikke
+      - condition: "{{ min_kwh <= energi and brutto <= 40 }}"
+      - event: badeanalyse_bad
+        event_data:
+          start: "{{ (start_ts | float) | timestamp_local }}"
+          slut: "{{ (slut_ts | float) | timestamp_local }}"
+          varighed_min: "{{ varighed }}"
+          varighed_energi_min: "{{ varighed_energi }}"
+          energi_kwh: "{{ energi }}"
+          pris_kr: "{{ pris }}"
+          basis_kw: "{{ basis | round(2) }}"
+          maaler_stigning_kwh: "{{ brutto }}"
+          vindue_min: "{{ (timer * 60) | round(0) | int }}"
+      - action: logbook.log
+        data:
+          name: Bad
+          entity_id: sensor.sidste_bad_pris
+          message: >-
+            {{ (start_ts | float) | timestamp_custom('%H:%M') }}: {{ varighed }} min,
+            {{ energi }} kWh, {{ pris }} kr
+      # Eksempel på notifikation - ret notify-tjenesten og fjern '#'
+      # - action: notify.mobile_app_din_telefon
+      #   data:
+      #     title: "Bad slut 🚿"
+      #     message: "{{ varighed }} min, {{ energi }} kWh = {{ pris }} kr"
+
+template:
+  # Sidste bad
+  - triggers:
+      - trigger: event
+        event_type: badeanalyse_bad
+    sensor:
+      - name: Sidste bad pris
+        unique_id: badeanalyse_sidste_bad_pris
+        unit_of_measurement: kr
+        icon: mdi:shower-head
+        state: "{{ trigger.event.data.pris_kr }}"
+        attributes:
+          start: "{{ trigger.event.data.start }}"
+          slut: "{{ trigger.event.data.slut }}"
+          varighed_min: "{{ trigger.event.data.varighed_min }}"
+          varighed_ud_fra_energi_min: "{{ trigger.event.data.varighed_energi_min }}"
+          energi_kwh: "{{ trigger.event.data.energi_kwh }}"
+          basis_kw: "{{ trigger.event.data.basis_kw }}"
+          maaler_stigning_kwh: "{{ trigger.event.data.maaler_stigning_kwh }}"
+          vindue_min: "{{ trigger.event.data.vindue_min }}"
+      - name: Sidste bad varighed
+        unique_id: badeanalyse_sidste_bad_varighed
+        unit_of_measurement: min
+        device_class: duration
+        state: "{{ trigger.event.data.varighed_min }}"
+        attributes:
+          start: "{{ trigger.event.data.start }}"
+      - name: Sidste bad energi
+        unique_id: badeanalyse_sidste_bad_energi
+        unit_of_measurement: kWh
+        icon: mdi:water-boiler
+        state: "{{ trigger.event.data.energi_kwh }}"
+
+  # Summer pr. dag og måned. Nulstilles ved midnat (måned: den 1.)
+  - triggers:
+      - trigger: event
+        event_type: badeanalyse_bad
+        id: bad
+      - trigger: time
+        at: "00:00:00"
+        id: midnat
+    sensor:
+      - name: Bade i dag
+        unique_id: badeanalyse_bade_i_dag
+        icon: mdi:counter
+        state: >-
+          {{ this.state | int(0) + 1 if trigger.id == 'bad' else 0 }}
+      - name: Badepris i dag
+        unique_id: badeanalyse_badepris_i_dag
+        unit_of_measurement: kr
+        icon: mdi:cash
+        state: >-
+          {{ (this.state | float(0) + trigger.event.data.pris_kr | float(0)) | round(2)
+             if trigger.id == 'bad' else 0 }}
+      - name: Bade denne måned
+        unique_id: badeanalyse_bade_maaned
+        icon: mdi:counter
+        state: >-
+          {% if trigger.id == 'bad' %}{{ this.state | int(0) + 1 }}
+          {% elif now().day == 1 %}0
+          {% else %}{{ this.state | int(0) }}{% endif %}
+      - name: Badeenergi denne måned
+        unique_id: badeanalyse_badeenergi_maaned
+        unit_of_measurement: kWh
+        icon: mdi:water-boiler
+        state: >-
+          {% if trigger.id == 'bad' %}{{ (this.state | float(0) + trigger.event.data.energi_kwh | float(0)) | round(1) }}
+          {% elif now().day == 1 %}0
+          {% else %}{{ this.state | float(0) }}{% endif %}
+      - name: Badepris denne måned
+        unique_id: badeanalyse_badepris_maaned
+        unit_of_measurement: kr
+        icon: mdi:cash
+        state: >-
+          {% if trigger.id == 'bad' %}{{ (this.state | float(0) + trigger.event.data.pris_kr | float(0)) | round(2) }}
+          {% elif now().day == 1 %}0
+          {% else %}{{ this.state | float(0) }}{% endif %}
+      # Månedens rekord - til ungerne 😉
+      - name: Længste bad denne måned
+        unique_id: badeanalyse_laengste_bad_maaned
+        unit_of_measurement: min
+        device_class: duration
+        icon: mdi:trophy
+        state: >-
+          {% set ny = trigger.id == 'bad' and trigger.event.data.varighed_min | int(0) > this.state | int(0) %}
+          {% if ny %}{{ trigger.event.data.varighed_min }}
+          {% elif trigger.id == 'midnat' and now().day == 1 %}0
+          {% else %}{{ this.state | int(0) }}{% endif %}
+        attributes:
+          start: >-
+            {% if trigger.id == 'bad' and trigger.event.data.varighed_min | int(0) > this.state | int(0) %}{{ trigger.event.data.start }}
+            {% elif trigger.id == 'midnat' and now().day == 1 %}{{ none }}
+            {% else %}{{ this.attributes.get('start') }}{% endif %}
+          pris_kr: >-
+            {% if trigger.id == 'bad' and trigger.event.data.varighed_min | int(0) > this.state | int(0) %}{{ trigger.event.data.pris_kr }}
+            {% elif trigger.id == 'midnat' and now().day == 1 %}{{ none }}
+            {% else %}{{ this.attributes.get('pris_kr') }}{% endif %}
