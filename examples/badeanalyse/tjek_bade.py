@@ -11,6 +11,7 @@ history.csv: HA's "Historik -> Download data" for fugtsensoren og evt. climate-e
 readings.csv: ESPMeters log. Tider i lokal tid (dansk vintertid, UTC+1).
 """
 import argparse
+from pathlib import Path
 import csv, sys
 from datetime import datetime, timedelta, timezone
 LOC = timezone(timedelta(hours=1))
@@ -50,7 +51,7 @@ def run(histfiler, readings, fra, til, p=P, ignorer_maaler_huller=False):
         var = vand if vand >= 5 else ve
         tid = round(((r['fald_ts'] or now) - r['start']) / 60)
         ok = energi >= p['min_kwh'] and brutto <= 40
-        res.append(dict(start=fmt(r['start']), varighed=var, vand=vand, tid=tid, energi=energi, pris=round(energi * p['pris'], 2),
+        res.append(dict(ts=r['start'], start=fmt(r['start']), varighed=var, vand=vand, tid=tid, energi=energi, pris=round(energi * p['pris'], 2),
                         brutto=brutto, af=r['af'], talt=ok, top=r['top']))
     i, now = 0, fra
     while i < len(ev) or run_:
@@ -132,18 +133,32 @@ def main():
     *hist, readings = x.historik
     res = []
     for h in hist:   # hvert badeværelse for sig, ligesom én automation pr. rum
-        rum = next(r[0] for r in list(csv.reader(open(h)))[1:] if r and r[0].startswith('sensor.'))
+        rum = Path(h).stem   # filnavnet er rummets navn, fx lille.csv -> "lille"
         res += [b | {'rum': rum} for b in run([h], readings, tl(x.fra), tl(x.til), p)]
-    res.sort(key=lambda b: datetime.strptime('2026/' + b['start'], '%Y/%d/%m %H:%M').strftime('%m%d%H%M'))
+    res.sort(key=lambda b: b['ts'])
     flere = len(hist) > 1
     print(f'{"Start":<12} {"":5} {"Vand":>5} {"På badet":>9} {"kWh":>6} {"Kr":>7}' + ('  Rum' if flere else ''))
     for b in res:
         print(f"{b['start']}  {'' if b['talt'] else '(*)':5} {b['varighed']:>4}m {b['tid']:>8}m {b['energi']:>6} {b['pris']:>7}"
               + (f"  {b['rum']}" if flere else ''))
-    talt = [b for b in res if b['talt']]
-    print(f"\n{len(talt)} bade, {sum(b['energi'] for b in talt):.1f} kWh, {sum(b['pris'] for b in talt):.2f} kr")
-    if len(talt) < len(res):
+    if len(res) > sum(b['talt'] for b in res):
         print('(*) ikke talt: under mindste energi - fugt uden varmt vand, eller måleren havde huller')
+
+    # Samlet pr. badeværelse (kun talte bade)
+    def tid(m):
+        return f'{m // 60}t {m % 60:02d}m' if m >= 60 else f'{m}m'
+    def linje(navn, bade):
+        n = len(bade)
+        vand, paa = sum(b['varighed'] for b in bade), sum(b['tid'] for b in bade)
+        kwh, kr = sum(b['energi'] for b in bade), sum(b['pris'] for b in bade)
+        snit = f'{kr / n:>8.2f}' if n else f'{"-":>8}'
+        print(f'{navn:<12} {n:>5} {tid(vand):>9} {tid(paa):>9} {kwh:>7.1f} {kr:>8.2f} {snit}')
+    talt = [b for b in res if b['talt']]
+    print(f'\n{"Samlet":<12} {"Bade":>5} {"Vand":>9} {"På badet":>9} {"kWh":>7} {"Kr":>8} {"Kr/bad":>8}')
+    for rum in dict.fromkeys(b['rum'] for b in res):
+        linje(rum, [b for b in talt if b['rum'] == rum])
+    if flere:
+        linje('I alt', talt)
 
 
 if __name__ == '__main__':

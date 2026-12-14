@@ -145,7 +145,8 @@ Prøv selv med andre tærskler:
 python3 tjek_bade.py lille_bad.csv stort_bad.csv /share/espmeter/readings.csv --pris 0.85 --stig 8
 ```
 
-Én historik-CSV pr. badeværelse (fugtsensoren og evt. climate-entiteten).
+Én historik-CSV pr. badeværelse (fugtsensoren og evt. climate-entiteten). Filnavnet bruges
+som rummets navn, og til sidst vises pris og tid samlet pr. badeværelse.
 
 ## Bagudrettet: `find_bade.py`
 
