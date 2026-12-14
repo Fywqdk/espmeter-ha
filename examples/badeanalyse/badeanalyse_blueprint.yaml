@@ -1,0 +1,331 @@
+blueprint:
+  name: Badeanalyse - varighed og pris pr. bad
+  description: >-
+    Finder bade ud fra luftfugtighed (og evt. temperatur) på badeværelset og
+    fjernvarmemåleren, og regner ud hvor længe vandet løb, hvor længe man var
+    på badet, hvor meget varme der blev brugt, og hvad det kostede.
+
+
+    **Start:** fugten springer mindst *Fugtstigning* %-point i én måling, eller
+    måleren ser varmt vand og fugten stiger inden for 10 min.
+
+    **Slut:** fugten falder *Fugtfald* %-point fra toppen, eller temperaturen
+    falder *Temperaturfald* °C (vindue/dør åbnes) - og måleren har ikke set varmt
+    vand i *Pause* minutter, så den har indhentet badet.
+
+    **Energi:** målerstigning fra før badet til slut, minus basisforbruget
+    (gulvvarme) i samme periode.
+
+
+    Resultatet sendes som eventen `badeanalyse_bad`, skrives i logbogen, og
+    du kan tilføje egne handlinger (fx en notifikation).
+  domain: automation
+  homeassistant:
+    min_version: 2025.4.0
+  input:
+    sensorer:
+      name: Sensorer
+      icon: mdi:shower-head
+      input:
+        fugt_sensor:
+          name: Luftfugtighed på badet
+          selector:
+            entity:
+              filter:
+                domain: sensor
+                device_class: humidity
+        temp_entitet:
+          name: Temperatur på badet (valgfri)
+          description: >-
+            En temperatursensor, eller en climate-entitet (fx Danfoss Icon2) -
+            så bruges dens current_temperature. Bruges kun til at se, hvornår
+            badet slutter.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: temperature
+                - domain: climate
+        maaler:
+          name: Fjernvarmemåler (kWh)
+          description: Fx sensor.fjernvarme fra ESPMeter
+          selector:
+            entity:
+              filter:
+                domain: sensor
+    pris_og_basis:
+      name: Pris og basisforbrug
+      icon: mdi:cash
+      input:
+        pris:
+          name: Pris pr. kWh
+          description: Inkl. moms og afgifter
+          default: 0.8
+          selector:
+            number:
+              min: 0
+              max: 5
+              step: 0.01
+              unit_of_measurement: kr/kWh
+              mode: box
+        pris_entitet:
+          name: Pris fra entitet (valgfri)
+          description: Bruges i stedet for prisen ovenfor, fx et input_number eller en sensor
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: [input_number, sensor, number]
+        basis_kw:
+          name: Basisforbrug
+          description: >-
+            Gennemsnitligt forbrug uden bade (gulvvarme), trækkes fra. Fejl på
+            0,5 kW giver ca. 0,3 kWh fejl pr. bad.
+          default: 2.5
+          selector:
+            number:
+              min: 0
+              max: 20
+              step: 0.1
+              unit_of_measurement: kW
+              mode: box
+        basis_entitet:
+          name: Basisforbrug fra entitet (valgfri)
+          description: En sensor i kW, fx en Statistik-hjælper. Bruges i stedet for tallet ovenfor
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: [sensor, input_number]
+    justering:
+      name: Justering
+      icon: mdi:tune
+      collapsed: true
+      input:
+        fugt_stigning:
+          name: Fugtstigning
+          description: Spring i én måling, der starter et bad. Bade giver typisk +25, et vindue der lukkes +5-10
+          default: 10
+          selector:
+            number: {min: 3, max: 40, step: 1, unit_of_measurement: "%-point"}
+        fugt_fald:
+          name: Fugtfald
+          description: Fald fra højeste fugt, der betyder at badet er slut
+          default: 3
+          selector:
+            number: {min: 1, max: 20, step: 1, unit_of_measurement: "%-point"}
+        temp_fald:
+          name: Temperaturfald
+          description: Fald fra højeste temperatur, der betyder at badet er slut
+          default: 1.0
+          selector:
+            number: {min: 0.2, max: 5, step: 0.1, unit_of_measurement: "°C"}
+        varme_kw:
+          name: Effekt for varmt vand
+          description: Et trin på måleren over denne effekt tolkes som varmt vand
+          default: 8
+          selector:
+            number: {min: 3, max: 30, step: 1, unit_of_measurement: kW}
+        pause_min:
+          name: Pause
+          description: Så længe uden varmt vand på måleren, før badet kan slutte
+          default: 8
+          selector:
+            number: {min: 4, max: 30, step: 1, unit_of_measurement: min}
+        unit_kw:
+          name: Gennemstrømsunittens effekt
+          description: Bruges til at regne varigheden ud fra energien
+          default: 30
+          selector:
+            number: {min: 5, max: 60, step: 1, unit_of_measurement: kW}
+        min_kwh:
+          name: Mindste energi
+          description: Mindre end dette tælles ikke som et bad (fx tøjtørring)
+          default: 1.0
+          selector:
+            number: {min: 0, max: 10, step: 0.5, unit_of_measurement: kWh}
+        max_min:
+          name: Længste bad
+          description: Sikkerhed - et bad afsluttes senest efter så lang tid
+          default: 150
+          selector:
+            number: {min: 30, max: 300, step: 10, unit_of_measurement: min}
+    handlinger_gruppe:
+      name: Efter badet
+      icon: mdi:bell
+      input:
+        handlinger:
+          name: Handlinger
+          description: >-
+            Køres efter hvert bad. Du kan bruge {{ varighed }} (min),
+            {{ vand_min }}, {{ tid_paa_badet }} (min), {{ energi }} (kWh),
+            {{ pris }} (kr) og {{ start }} i fx en notifikation.
+          default: []
+          selector:
+            action: {}
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    id: fugt
+    entity_id: !input fugt_sensor
+  - trigger: state
+    id: maaler
+    entity_id: !input maaler
+
+variables:
+  fugt_sensor: !input fugt_sensor
+  temp_entitet: !input temp_entitet
+  maaler: !input maaler
+  pris_tal: !input pris
+  pris_entitet: !input pris_entitet
+  basis_tal: !input basis_kw
+  basis_entitet: !input basis_entitet
+  fugt_stigning: !input fugt_stigning
+  fugt_fald: !input fugt_fald
+  temp_fald: !input temp_fald
+  varme_kw: !input varme_kw
+  pause_min: !input pause_min
+  unit_kw: !input unit_kw
+  min_kwh: !input min_kwh
+  max_min: !input max_min
+  min_s: 60   # sekunder pr. minut (kun til test)
+  fra_ok: "{{ trigger.from_state is not none and is_number(trigger.from_state.state) }}"
+  til_ok: "{{ trigger.to_state is not none and is_number(trigger.to_state.state) }}"
+  d: "{{ trigger.to_state.state | float - trigger.from_state.state | float if fra_ok and til_ok else 0 }}"
+  kw: >-
+    {%- if fra_ok and til_ok %}
+      {%- set t = (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() %}
+      {{- d / ([t, 0.03 * 60 * min_s] | max) * 60 * min_s }}
+    {%- else %}0{% endif %}
+
+conditions:
+  # Start: fugtspring, eller et varmtvandstrin på måleren (store spring = "Clear" o.l.)
+  - condition: template
+    value_template: >-
+      {% if trigger.id == 'fugt' %}{{ d >= fugt_stigning }}
+      {% else %}{{ 0 < d <= 25 and (d >= 2 or kw >= varme_kw) }}{% endif %}
+
+actions:
+  - variables:
+      start_ts: "{{ now().timestamp() }}"
+      fra_maaler: "{{ trigger.id == 'maaler' }}"
+      # Målerstand før badet og tidspunktet den blev nået. Fugten melder typisk
+      # et par minutter efter vandet er startet, så har måleren taget et trin
+      # inden for de sidste 5 min, regnes det med til badet.
+      sidste_trin: "{{ states[maaler].last_changed.timestamp() }}"
+      m0: >-
+        {% if fra_maaler %}{{ trigger.from_state.state | float }}
+        {% else %}{{ states(maaler) | float(0) - (1 if start_ts - sidste_trin < 5 * min_s else 0) }}{% endif %}
+      t0: >-
+        {{ trigger.from_state.last_changed.timestamp() if fra_maaler else sidste_trin }}
+      fugt0: "{{ states(fugt_sensor) | float(0) }}"
+
+  # Startet af måleren: kun et bad, hvis fugten også stiger (ellers køkken o.l.)
+  - if: "{{ fra_maaler }}"
+    then:
+      - wait_template: "{{ states(fugt_sensor) | float(0) >= fugt0 + fugt_stigning / 2 }}"
+        timeout: "{{ 10 * min_s }}"
+        continue_on_timeout: false
+
+  - variables:
+      temp_er_climate: "{{ temp_entitet is string and temp_entitet.startswith('climate.') }}"
+      top: "{{ states(fugt_sensor) | float(0) }}"
+      temp_top: >-
+        {{ (state_attr(temp_entitet, 'current_temperature') if temp_er_climate
+            else states(temp_entitet)) | float(-99) if temp_entitet else -99 }}
+      sidst_varm: "{{ start_ts if fra_maaler else 0 }}"
+      fald_ts: 0
+
+  # Følg badet: højeste fugt/temperatur og sidste varmtvandstrin
+  - repeat:
+      sequence:
+        - wait_for_trigger:
+            - trigger: state
+              entity_id: !input fugt_sensor
+            - trigger: state
+              entity_id: !input maaler
+          timeout: "{{ min_s }}"
+          continue_on_timeout: true
+        - variables:
+            nu: "{{ now().timestamp() }}"
+            fugt: "{{ states(fugt_sensor) | float(none) }}"
+            temp: >-
+              {{ (state_attr(temp_entitet, 'current_temperature') if temp_er_climate
+                  else states(temp_entitet)) | float(none) if temp_entitet else none }}
+            varm: >-
+              {%- set t = wait.trigger %}
+              {%- if t and t.entity_id == maaler and t.from_state and t.to_state
+                    and is_number(t.from_state.state) and is_number(t.to_state.state) %}
+                {%- set dd = t.to_state.state | float - t.from_state.state | float %}
+                {%- set s = (t.to_state.last_changed - t.from_state.last_changed).total_seconds() %}
+                {{- 0 < dd <= 25 and (dd >= 2 or dd / ([s, 0.03 * 60 * min_s] | max) * 60 * min_s >= varme_kw) }}
+              {%- else %}{{ false }}{% endif %}
+        - variables:
+            top: "{{ [top, fugt] | max if fugt is not none else top }}"
+            temp_top: "{{ [temp_top, temp] | max if temp is not none else temp_top }}"
+            sidst_varm: "{{ nu if varm else sidst_varm }}"
+        - variables:
+            faldet: >-
+              {{ (fugt is not none and fugt <= top - fugt_fald)
+                 or (temp is not none and temp_top > -99 and temp <= temp_top - temp_fald) }}
+        - variables:
+            fald_ts: "{{ nu if faldet and fald_ts == 0 else fald_ts }}"
+      until:
+        - condition: template
+          value_template: >-
+            {{ (faldet and nu - sidst_varm >= pause_min * min_s)
+               or nu - start_ts >= max_min * min_s }}
+
+  # Regn badet ud. Måleren har set "Pause" min uden varmt vand, så den har indhentet badet.
+  - variables:
+      slut_ts: "{{ now().timestamp() }}"
+      basis: >-
+        {{ states(basis_entitet) | float(basis_tal) if basis_entitet else basis_tal | float }}
+      # Måleren runder ned: læg den brøkdel til, som basis har nået siden sidste trin
+      m1: >-
+        {% set v = states(maaler) | float(none) %}
+        {% if v is none %}{{ none }}{% else %}
+        {{ v + [basis * (slut_ts - states[maaler].last_changed.timestamp()) / (60 * min_s), 0.95] | min }}
+        {% endif %}
+  - condition: "{{ m1 is not none }}"
+  - variables:
+      kr_kwh: >-
+        {{ states(pris_entitet) | float(pris_tal) if pris_entitet else pris_tal | float }}
+      timer: "{{ (slut_ts - t0) / (60 * min_s) }}"
+      brutto: "{{ (m1 - m0) | round(1) }}"
+      energi: "{{ [brutto - basis * timer, 0] | max | round(1) }}"
+      # Tid fra start til sidste varmtvandstrin (+- et aflæsningsinterval)
+      vand_min: "{{ ((sidst_varm - start_ts) / min_s) | round(0) | int if sidst_varm > 0 else 0 }}"
+      # Varighed ud fra energien - typisk det mest præcise bud på hvor længe vandet løb
+      varighed: "{{ (energi / unit_kw * 60) | round(0) | int if unit_kw > 0 else vand_min }}"
+      # Fra start til fugt/temperatur faldt (døren eller vinduet blev åbnet)
+      tid_paa_badet: "{{ (((fald_ts if fald_ts > 0 else slut_ts) - start_ts) / min_s) | round(0) | int }}"
+      pris: "{{ (energi * kr_kwh) | round(2) }}"
+      start: "{{ start_ts | timestamp_local }}"
+  # Fugt uden varmt vand og "Clear"-spring tælles ikke
+  - condition: "{{ energi >= min_kwh and brutto <= 40 }}"
+  - event: badeanalyse_bad
+    event_data:
+      start: "{{ start }}"
+      slut: "{{ slut_ts | timestamp_local }}"
+      varighed_min: "{{ varighed }}"
+      vand_min: "{{ vand_min }}"
+      tid_paa_badet_min: "{{ tid_paa_badet }}"
+      energi_kwh: "{{ energi }}"
+      pris_kr: "{{ pris }}"
+      basis_kw: "{{ basis | round(2) }}"
+      maaler_stigning_kwh: "{{ brutto }}"
+      startet_af: "{{ trigger.id }}"
+  - action: logbook.log
+    data:
+      name: Bad
+      entity_id: !input fugt_sensor
+      message: >-
+        {{ start_ts | timestamp_custom('%H:%M') }}: vand ca. {{ varighed }} min,
+        {{ tid_paa_badet }} min på badet, {{ energi }} kWh = {{ pris }} kr
+  - choose: []
+    default: !input handlinger

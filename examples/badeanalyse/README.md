@@ -1,159 +1,147 @@
 # Badeanalyse 🚿
 
-Finder bade ud fra luftfugtigheden på badeværelset og fjernvarmemåleren
-(ESPMeter), og regner ud hvor længe de varede, hvor meget varme de brugte, og
-hvad de kostede.
-
-To dele:
+Finder bade ud fra luftfugtighed og temperatur på badeværelset og
+fjernvarmemåleren (ESPMeter). Den regner ud, hvor længe vandet løb, hvor længe
+man var på badet, hvor meget varme der blev brugt, og hvad det kostede.
 
 | Fil | Hvad |
 |---|---|
-| [`badeanalyse.yaml`](badeanalyse.yaml) | Home Assistant-pakke: finder bade live og laver sensorer med pris pr. bad, pr. dag og pr. måned |
-| [`find_bade.py`](find_bade.py) | Script der finder bade bagudrettet i `readings.csv` - til at tjekke og justere tærskler |
+| [`badeanalyse_blueprint.yaml`](badeanalyse_blueprint.yaml) | **Blueprint** - du vælger sensorerne i UI'et |
+| [`badeanalyse_sensorer.yaml`](badeanalyse_sensorer.yaml) | Valgfri pakke med sensorer: sidste bad, i dag, denne måned, månedens længste bad |
+| [`find_bade.py`](find_bade.py) | Script der finder bade bagudrettet i `readings.csv` |
 
-Forudsætter et hus hvor varmt vand kommer fra en **gennemstrømsunit** på
-fjernvarmen (25-35 kW, mens vandet løber) og en fugtsensor på badet, fx
-Danfoss Icon2 via Zigbee2MQTT.
+Forudsætter, at varmt vand kommer fra en **gennemstrømsunit** på fjernvarmen
+(25-35 kW, mens vandet løber), og at der er en fugtsensor på badet, fx Danfoss
+Icon2 via Zigbee2MQTT.
 
 ## Sådan virker det
 
-Måleren har kun 1 kWh opløsning og aflæses hver ~3,4 min. Gulvvarmen giver
-~1 kWh hver 25. min, mens et bad giver 1-2 kWh *hver* aflæsning. Fugten er
-derfor bedst til at se *hvornår*, og måleren til at se *hvor meget*:
+Fugten er bedst til at se, *hvornår* nogen er i bad, og måleren til at se, *hvor
+meget* varme der bruges. Et eksempel fra et rigtigt bad (Icon2, 13/12):
 
 ```
-fugt %   55 ──────╱‾‾‾‾‾‾‾‾‾‾╲___________
-                  ↑ start     ↑ top = slut
-måler  ──┐  ┌─┐┌┐┌┐┌┐┌┐┌──┐  ┌──────
-         └──┘ └┘└┘└┘└┘└┘  └──┘
-         |←15 min→|  bad   |← 10 min →|  energi = stigning - basis × hele vinduet
+        20:16  20:21  20:26  20:36  20:45  20:50  20:55  21:00
+fugt %   47  →  74  →  82  →  87  →  89  →  72  →  53  →  45
+temp °C 21.5 → 21.9 → 22.4 → 22.7 → 23.1 → 22.1 → 21.1 → 20.5
+               ↑ start (+27 i én måling)    ↑ slut (vinduet åbnes)
 ```
 
-1. **Start:** fugten stiger 5 %-point eller mere over 10 min. Har måleren set
-   varmt vand (> 8 kW) lige før, regnes badet fra da.
-2. **Under badet** gemmes højeste fugt og sidste "varmtvandstrin" på måleren.
-3. **Slut:** fugten er faldet 3 %-point fra toppen, og måleren har ikke set
-   varmt vand i 8 min. Sluttidspunktet er det seneste af fugt-toppen og sidste
-   varme trin. (Står fugten stille på 99 % med lukket dør, afgør måleren det.)
-4. **10 min efter** - når måleren har indhentet badet - regnes energien ud:
-   målerstigningen fra ~15 min før start til nu, minus basisforbruget
-   (gulvvarmen) for hele perioden. Basis er et glidende gennemsnit af
-   målerens trin uden bade (`input_number.badeanalyse_basis_kw`).
-5. Pris = energi × `input_number.fjernvarme_pris`.
+1. **Start:** fugten springer mindst 10 %-point i én måling. Badet starter også,
+   hvis måleren ser varmt vand, og fugten stiger inden for 10 min.
+   Når et vindue lukkes, stiger fugten kun 5-10, så det tæller ikke.
+2. **Under badet** følges højeste fugt og temperatur og sidste "varmtvandstrin"
+   på måleren. Et trin er varmt vand, hvis effekten siden forrige trin er over 8 kW.
+   Gulvvarmen giver ~1 kWh hver 25. min (~2,5 kW), et bad 1-2 kWh hver aflæsning.
+3. **Slut:** fugten falder 3 %-point, **eller** temperaturen falder 1 °C fra toppen
+   (døren eller vinduet åbnes). Samtidig skal måleren have været uden varmt vand
+   i 8 min, så den har nået at registrere hele badet.
+4. **Energi** = målerstigning fra før badet til slut − basisforbrug × tid.
+   **Pris** = energi × kr/kWh.
 
-Fugt uden varmt vand (tøjtørring o.l.) tælles ikke: et bad skal bruge mindst 1 kWh.
+Du får tre tal for tid:
+
+| | |
+|---|---|
+| **Varighed** | Hvor længe vandet løb, regnet ud fra energien (energi / unittens effekt). Det mest præcise |
+| Vand (min) | Fra start til sidste varmtvandstrin på måleren (± 3 min) |
+| **Tid på badet** | Fra start til fugt eller temperatur falder. Badet 14/12 havde fx ~18 min vand, men **108 min** på badet 😄 |
+
+Fugt uden varmt vand (fx tøjtørring) tælles ikke: et bad skal bruge mindst 1 kWh.
 
 ## Installation
 
-1. Slå pakker til i `configuration.yaml`, hvis det ikke allerede er gjort:
-   ```yaml
-   homeassistant:
-     packages: !include_dir_named packages
-   ```
-2. Kopiér `badeanalyse.yaml` til `/config/packages/`.
-3. Ret entity-id'erne øverst i filen (søg/erstat), hvis dine hedder noget andet:
-   - `sensor.badevaerelse_luftfugtighed` - Icon2-sensorens fugt på badet
-   - `sensor.fjernvarme` og `sensor.fjernvarme_last_reading` - fra ESPMeter
-4. **Udviklerværktøjer → YAML → Tjek konfiguration**, og genstart.
-5. Sæt **Fjernvarmepris** (`input_number.fjernvarme_pris`) i kr/kWh inkl. moms
-   og afgifter under *Indstillinger → Enheder og tjenester → Hjælpere*.
+### 1. Blueprint
 
-Basisforbruget starter på 0 og er på plads efter et par timer.
+Kopiér `badeanalyse_blueprint.yaml` til
+`/config/blueprints/automation/badeanalyse/badeanalyse.yaml`. Du kan også
+importere det fra GitHub-URL'en under *Indstillinger → Automatiseringer →
+Blueprints → Importér*, når filen ligger på main-branchen.
 
-## Sensorer
+Opret så en automation ud fra blueprintet og vælg:
+
+| Input | Eksempel |
+|---|---|
+| Luftfugtighed på badet | `sensor.icon2_humidity_9` |
+| Temperatur på badet | `climate.gt_lille_bad` - for en climate-entitet bruges `current_temperature` |
+| Fjernvarmemåler | `sensor.fjernvarme` |
+| Pris pr. kWh | Inkl. moms og afgifter, eller vælg en entitet med prisen |
+| Basisforbrug | ~2,5 kW. Er det koldt og bruger gulvvarmen mere, så sæt det op. 0,5 kW forkert giver ca. 0,3 kWh fejl pr. bad |
+
+Under **Efter badet** kan du tilføje handlinger, fx en notifikation:
+
+```yaml
+action: notify.mobile_app_din_telefon
+data:
+  title: Bad slut 🚿
+  message: "{{ varighed }} min under bruseren, {{ tid_paa_badet }} min på badet = {{ pris }} kr"
+```
+
+Variabler: `varighed`, `vand_min`, `tid_paa_badet` (min), `energi` (kWh), `pris` (kr), `start`.
+
+Hvert bad skrives også i logbogen, og der fyres en event `badeanalyse_bad`.
+
+### 2. Sensorer (valgfri)
+
+Slå pakker til i `configuration.yaml`, hvis det ikke allerede er gjort, og læg
+`badeanalyse_sensorer.yaml` i `/config/packages/`. Genstart bagefter.
+
+```yaml
+homeassistant:
+  packages: !include_dir_named packages
+```
 
 | Sensor | |
 |---|---|
-| `sensor.sidste_bad_pris` | kr - attributter: start, slut, varighed, energi, basis |
-| `sensor.sidste_bad_varighed` | min |
-| `sensor.sidste_bad_energi` | kWh |
-| `sensor.bade_i_dag`, `sensor.badepris_i_dag` | nulstilles ved midnat |
-| `sensor.bade_denne_maned`, `sensor.badeenergi_denne_maned`, `sensor.badepris_denne_maned` | nulstilles den 1. |
-| `sensor.laengste_bad_denne_maned` | månedens rekord, med start og pris 🏆 |
-| `input_boolean.badeanalyse_bad_igang` | tændt mens et bad er i gang |
+| `sensor.sidste_bad_pris` | kr. Attributter: start, slut, varighed, tid på badet, energi |
+| `sensor.sidste_bad_varighed`, `sensor.sidste_bad_tid_pa_badet`, `sensor.sidste_bad_energi` | |
+| `sensor.bade_i_dag`, `sensor.badepris_i_dag` | Nulstilles ved midnat |
+| `sensor.bade_denne_maned`, `sensor.badeenergi_denne_maned`, `sensor.badepris_denne_maned` | Nulstilles den 1. |
+| `sensor.laengste_bad_denne_maned` | Månedens rekord, med start og pris 🏆 |
 
-Hvert bad skrives også i logbogen, og der fyres en event `badeanalyse_bad` med
-alle tal, som du kan bruge i egne automationer (fx en notifikation - der er et
-udkommenteret eksempel i scriptet `badeanalyse_beregn`).
+## Tip: plausibilitetsgrænsen i ESPMeter
 
-Eksempel på kort:
+Står `max_increase_per_hour` på 30, og trækker unitten over 30 kW, afvises
+aflæsningerne **i resten af badet**. Grænsen er et gennemsnit siden sidste
+godkendte aflæsning, og badet trækker hele tiden over den. Energien kommer med
+bagefter i ét stort trin, så prisen bliver rigtig, men måleren kan ikke se,
+hvornår vandet løb. Sæt den til fx **50**. Så fanger den stadig læsefejl, men
+ikke et bad.
 
-```yaml
-type: entities
-title: Bade
-entities:
-  - entity: input_boolean.badeanalyse_bad_igang
-    name: Bad i gang
-  - entity: sensor.sidste_bad_varighed
-  - entity: sensor.sidste_bad_pris
-  - entity: sensor.badepris_i_dag
-  - entity: sensor.badepris_denne_maned
-  - entity: sensor.laengste_bad_denne_maned
-```
+## Test
 
-## Justering
+Blueprintet er kørt i Home Assistant 2026.2. Testen afspillede de rigtige
+fugt- og temperaturdata fra 13/12 og 14/12 sammen med en simuleret måler:
+aflæsning hver 3,4 min, ESPMeters plausibilitetstjek og 2,5 kW basis. Vandets
+start og slut er gættet ud fra fugten, så det er ikke kendte tider:
 
-Tærsklerne står som `variables` øverst i automationerne og scriptet:
+| Bad | Simuleret | Fundet |
+|---|---|---|
+| 13/12 20:17 | 27 min vand, 14,4 kWh | 28 min, 13,8 kWh, 29 min på badet |
+| 14/12 15:40 | 18 min vand, 8,4 kWh | 19 min, 9,3 kWh, 108 min på badet |
 
-| Hvor | Variabel | Default | |
-|---|---|---|---|
-| Find bad | `fugt_stigning` | 5 | %-point stigning over 10 min, der starter et bad. Sænk hvis bade misses, hæv ved falske bade |
-| Find bad | `fugt_fald` | 3 | %-point fald fra toppen = vandet er slukket |
-| Find bad | `varme_pause_min` | 8 | min uden varmt vand på måleren før slut |
-| Varmt vand | `varme_kw` | 8 | effekt der tolkes som varmt vand |
-| Beregn | `min_kwh` | 1.0 | mindste energi for at tælle som bad |
-| Beregn | `unit_kw` | 30 | unittens effekt - bruges til "varighed ud fra energi" |
+Regn med ±1 kWh pr. bad (målerens opløsning) og ± et par minutter.
 
-Se på historikken for fugtsensoren under et par bade: hvor hurtigt stiger den,
-og hvor ofte melder den? Melder den sjældnere end hvert 2.-3. minut, bliver
-start og slut tilsvarende upræcise.
+## Bagudrettet: `find_bade.py`
 
-### Tip: plausibilitetsgrænsen i ESPMeter
-
-Står `max_increase_per_hour` på 30 og trækker unitten over 30 kW, afvises
-aflæsningerne **i hele resten af badet** (grænsen er et gennemsnit siden sidste
-godkendte aflæsning, og badet løber hele tiden fra den). Energien kommer med
-bagefter i ét stort trin, så prisen bliver rigtig, men måleren kan ikke længere
-se hvornår vandet løb. Sæt den til fx **50**, så den stadig fanger læsefejl,
-men ikke et bad.
-
-## Tjek bagudrettet: `find_bade.py`
-
-Kører med ren Python (intet at installere), fx fra *Advanced SSH & Web Terminal*:
+Kører med ren Python, fx fra *Advanced SSH & Web Terminal*. Bruger kun måleren:
 
 ```bash
 python3 find_bade.py /share/espmeter/readings.csv --pris 0.85
 ```
 
-```
-651 aflæsninger, 14/12 15:31 - 16/12 15:27 (48 t), 160 kWh i alt
-
-Start         Min  Vindue    kWh      Kr  Basis kW
-14/12 19:09    11      12    5.4    4.59      2.14
-15/12 07:11    33      42   16.6   14.11      3.00
-15/12 21:01    19      22    9.7    8.24      2.14
-
-3 bade, 31.7 kWh, 26.94 kr
-```
-
-- **Min** = energi / unittens effekt (`--unit-kw`, 30). Oftest det mest præcise bud på varigheden.
-- **Vindue** = tid fra første til sidste hurtige trin. Bliver for langt, når aflæsninger er
-  afvist midt i badet, eller når måleren runder ned og sidste kWh først tikker bagefter.
-- Bade tættere end 10 min (`--flet`) slås sammen - to unger i træk bliver ét bad.
-- Bade under ~2 kWh (`--min-kwh`), dvs. under 4-5 min, kan ikke skelnes fra støj.
+- **Min** = energi / unittens effekt (`--unit-kw`, 30). **Vindue** = tid fra første
+  til sidste hurtige trin.
+- Bade tættere end 10 min (`--flet`) slås sammen. Bade under ~2 kWh (`--min-kwh`) kan ikke
+  skelnes fra støj.
 - `--csv bade.csv` gemmer resultatet. `--fra` vælger startdato (default: skiftet til
-  segment-motoren 14/12 kl. 15:25 - de tidligere EasyOCR-data har store huller).
-- Virker også med en historik-CSV downloadet fra HA (*Historik → Download data*) for
-  `sensor.fjernvarme`, men den har kun tidspunkter for *ændringer*, så tiderne bliver
-  grovere end med `readings.csv`.
-
-Eksemplet ovenfor er fra simulerede data med kendte bade (12 min/6,0 kWh, to bade i træk på
-25+8 min/17,0 kWh og 18 min/10,2 kWh). Energien rammer inden for ~0,5 kWh og "Min" inden
-for 1 min. Tjek gerne mod et par bade, hvor du kender tid og længde.
+  segment-motoren 14/12 kl. 15:25).
+- Virker også med en historik-CSV fra HA for `sensor.fjernvarme`, men tiderne bliver grovere.
 
 ## Begrænsninger
 
-- Det er et estimat: ±1 kWh pr. bad pga. målerens opløsning, og ± et par minutter på tiden.
-- Den ved ikke *hvem* der er i bad 😉 - men tidspunktet afslører nok en del.
-- Andet varmt vand i samme periode (opvask, håndvask) tæller med i badet.
-- To bade lige efter hinanden kan blive til ét, hvis fugten ikke når at falde imellem.
+- Den ved ikke, *hvem* der er i bad 😉
+- Andet varmt vand i samme periode (opvask) tæller med i badet.
+- To bade lige efter hinanden bliver ét, hvis fugten ikke når at falde imellem.
+- Genstartes Home Assistant midt i et bad, går det bad tabt.
+- Fugtsensoren melder kun hvert ~5. min. Starten registreres derfor typisk et
+  par minutter efter, vandet er tændt. Det korrigeres for i energien.

@@ -1,0 +1,108 @@
+# ---------------------------------------------------------------------------
+# Badeanalyse - sensorer (valgfri)
+#
+# Samler resultaterne fra blueprintet "Badeanalyse" (eventen badeanalyse_bad)
+# i sensorer: sidste bad, i dag, denne måned og månedens længste bad.
+#
+# Læg filen i /config/packages/ (se README.md). Ingen entity-id'er skal rettes.
+# ---------------------------------------------------------------------------
+template:
+  # Sidste bad
+  - triggers:
+      - trigger: event
+        event_type: badeanalyse_bad
+    sensor:
+      - name: Sidste bad pris
+        unique_id: badeanalyse_sidste_bad_pris
+        unit_of_measurement: kr
+        icon: mdi:shower-head
+        state: "{{ trigger.event.data.pris_kr }}"
+        attributes:
+          start: "{{ trigger.event.data.start }}"
+          slut: "{{ trigger.event.data.slut }}"
+          varighed_min: "{{ trigger.event.data.varighed_min }}"
+          tid_paa_badet_min: "{{ trigger.event.data.tid_paa_badet_min }}"
+          energi_kwh: "{{ trigger.event.data.energi_kwh }}"
+          basis_kw: "{{ trigger.event.data.basis_kw }}"
+      - name: Sidste bad varighed
+        unique_id: badeanalyse_sidste_bad_varighed
+        unit_of_measurement: min
+        device_class: duration
+        icon: mdi:timer-outline
+        state: "{{ trigger.event.data.varighed_min }}"
+        attributes:
+          start: "{{ trigger.event.data.start }}"
+      - name: Sidste bad tid på badet
+        unique_id: badeanalyse_sidste_bad_tid_paa_badet
+        unit_of_measurement: min
+        device_class: duration
+        icon: mdi:door
+        state: "{{ trigger.event.data.tid_paa_badet_min }}"
+      - name: Sidste bad energi
+        unique_id: badeanalyse_sidste_bad_energi
+        unit_of_measurement: kWh
+        icon: mdi:water-boiler
+        state: "{{ trigger.event.data.energi_kwh }}"
+
+  # Summer pr. dag og måned. Nulstilles ved midnat (måned: den 1.)
+  - triggers:
+      - trigger: event
+        event_type: badeanalyse_bad
+        id: bad
+      - trigger: time
+        at: "00:00:00"
+        id: midnat
+    sensor:
+      - name: Bade i dag
+        unique_id: badeanalyse_bade_i_dag
+        icon: mdi:counter
+        state: "{{ this.state | int(0) + 1 if trigger.id == 'bad' else 0 }}"
+      - name: Badepris i dag
+        unique_id: badeanalyse_badepris_i_dag
+        unit_of_measurement: kr
+        icon: mdi:cash
+        state: >-
+          {{ (this.state | float(0) + trigger.event.data.pris_kr | float(0)) | round(2)
+             if trigger.id == 'bad' else 0 }}
+      - name: Bade denne måned
+        unique_id: badeanalyse_bade_maaned
+        icon: mdi:counter
+        state: >-
+          {% if trigger.id == 'bad' %}{{ this.state | int(0) + 1 }}
+          {% elif now().day == 1 %}0
+          {% else %}{{ this.state | int(0) }}{% endif %}
+      - name: Badeenergi denne måned
+        unique_id: badeanalyse_badeenergi_maaned
+        unit_of_measurement: kWh
+        icon: mdi:water-boiler
+        state: >-
+          {% if trigger.id == 'bad' %}{{ (this.state | float(0) + trigger.event.data.energi_kwh | float(0)) | round(1) }}
+          {% elif now().day == 1 %}0
+          {% else %}{{ this.state | float(0) }}{% endif %}
+      - name: Badepris denne måned
+        unique_id: badeanalyse_badepris_maaned
+        unit_of_measurement: kr
+        icon: mdi:cash
+        state: >-
+          {% if trigger.id == 'bad' %}{{ (this.state | float(0) + trigger.event.data.pris_kr | float(0)) | round(2) }}
+          {% elif now().day == 1 %}0
+          {% else %}{{ this.state | float(0) }}{% endif %}
+      # Månedens rekord - til ungerne 😉
+      - name: Længste bad denne måned
+        unique_id: badeanalyse_laengste_bad_maaned
+        unit_of_measurement: min
+        device_class: duration
+        icon: mdi:trophy
+        state: >-
+          {% if trigger.id == 'bad' and trigger.event.data.varighed_min | int(0) > this.state | int(0) %}{{ trigger.event.data.varighed_min }}
+          {% elif trigger.id == 'midnat' and now().day == 1 %}0
+          {% else %}{{ this.state | int(0) }}{% endif %}
+        attributes:
+          start: >-
+            {% if trigger.id == 'bad' and trigger.event.data.varighed_min | int(0) > this.state | int(0) %}{{ trigger.event.data.start }}
+            {% elif trigger.id == 'midnat' and now().day == 1 %}
+            {% else %}{{ this.attributes.get('start', '') }}{% endif %}
+          pris_kr: >-
+            {% if trigger.id == 'bad' and trigger.event.data.varighed_min | int(0) > this.state | int(0) %}{{ trigger.event.data.pris_kr }}
+            {% elif trigger.id == 'midnat' and now().day == 1 %}
+            {% else %}{{ this.attributes.get('pris_kr', '') }}{% endif %}
