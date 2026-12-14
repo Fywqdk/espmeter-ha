@@ -134,9 +134,12 @@ blueprint:
           selector:
             number: {min: 4, max: 30, step: 1, unit_of_measurement: min}
         unit_kw:
-          name: Gennemstrømsunittens effekt
-          description: Bruges til at regne varigheden ud fra energien
-          default: 30
+          name: Effekt under et bad
+          description: >-
+            Hvad bruseren trækker - mindre end unittens maksimum. Målt til ca.
+            18-20 kW. Bruges kun til varigheden, når måleren ikke har set
+            tydelige varmtvandstrin (meget korte bade).
+          default: 18
           selector:
             number: {min: 5, max: 60, step: 1, unit_of_measurement: kW}
         min_kwh:
@@ -300,8 +303,10 @@ actions:
       energi: "{{ [brutto - basis * timer, 0] | max | round(1) }}"
       # Tid fra start til sidste varmtvandstrin (+- et aflæsningsinterval)
       vand_min: "{{ ((sidst_varm - start_ts) / min_s) | round(0) | int if sidst_varm > 0 else 0 }}"
-      # Varighed ud fra energien - typisk det mest præcise bud på hvor længe vandet løb
-      varighed: "{{ (energi / unit_kw * 60) | round(0) | int if unit_kw > 0 else vand_min }}"
+      # Varighed ud fra energien - kun et skøn, da bruserens effekt varierer
+      varighed_energi: "{{ (energi / unit_kw * 60) | round(0) | int if unit_kw > 0 else 0 }}"
+      # Hvor længe vandet løb: målerens trin, ellers skønnet ud fra energien
+      varighed: "{{ vand_min if vand_min >= 5 else varighed_energi }}"
       # Fra start til fugt/temperatur faldt (døren eller vinduet blev åbnet)
       tid_paa_badet: "{{ (((fald_ts if fald_ts > 0 else slut_ts) - start_ts) / min_s) | round(0) | int }}"
       pris: "{{ (energi * kr_kwh) | round(2) }}"
@@ -314,6 +319,7 @@ actions:
       slut: "{{ slut_ts | timestamp_local }}"
       varighed_min: "{{ varighed }}"
       vand_min: "{{ vand_min }}"
+      varighed_energi_min: "{{ varighed_energi }}"
       tid_paa_badet_min: "{{ tid_paa_badet }}"
       energi_kwh: "{{ energi }}"
       pris_kr: "{{ pris }}"

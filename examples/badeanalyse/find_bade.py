@@ -25,7 +25,7 @@ Metode:
      er større end basis kan forklare (badet startede midt i intervallet).
   4. Energi = målerstigning over badet - basis x tid.
      Varighed: "Vindue" = tiden fra første til sidste hurtige trin (+-3 min),
-     "Min" = energi / unittens effekt (typisk tættere på, da måleren runder ned).
+     "Min" = energi / bruserens effekt (~18 kW målt) - et skøn, da effekten varierer.
 """
 import argparse
 import csv
@@ -180,7 +180,7 @@ def main():
     p.add_argument('--taerskel', type=float, default=8.0, help='kW der tolkes som varmt vand (8)')
     p.add_argument('--flet', type=float, default=10.0, help='slå trin sammen inden for N min (10)')
     p.add_argument('--min-kwh', type=float, default=2.0, help='mindste energi for et bad (2)')
-    p.add_argument('--unit-kw', type=float, default=30.0, help='gennemstrømsunittens effekt (30)')
+    p.add_argument('--unit-kw', type=float, default=18.0, help='effekt under et bad (18)')
     p.add_argument('--max-spring', type=float, default=25.0,
                    help='større spring er "Clear" o.l. og ignoreres (25)')
     p.add_argument('--csv', help='skriv også badene til denne CSV-fil')
