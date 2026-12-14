@@ -133,7 +133,7 @@ store er det korte morgenbade.
 - Energien passer med `find_bade.py` (måleren alene) inden for ~1 kWh.
 - 29/11 blev aflæsningerne afvist i 80 min (plausibilitetsgrænsen). Blueprintet venter,
   til måleren har indhentet badet, når *Sidste aflæsning* er valgt.
-- 13 bade kunne ikke måles, fordi EasyOCR næsten ingen aflæsninger godkendte. Med
+- 11 bade kunne ikke måles, fordi EasyOCR næsten ingen aflæsninger godkendte. Med
   segment-motoren (fra 14/12) er det ikke længere et problem.
 - Badene overlappede kun én gang på 30 dage (2/12, uden måledata).
 
