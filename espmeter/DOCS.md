@@ -54,6 +54,11 @@ OCR errors are systematic - the same picture gives the same wrong digits - so a
 rejected value is never accepted just because it repeats. After replacing the
 meter, press **Clear** under *Last accepted value* in the web UI.
 
+The narrow "1" of a seven-segment display often gets low confidence even when it
+is read right. A reading equal to or 1 above the last accepted value is therefore
+accepted from `low_confidence_threshold` (default 50%) instead of
+`confidence_threshold`. Larger steps always need full confidence.
+
 ## Finding the ROI
 
 Open **ESPMeter** in the sidebar (or *Open web UI* on the app page):

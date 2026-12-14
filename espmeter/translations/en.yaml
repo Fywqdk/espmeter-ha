@@ -35,6 +35,9 @@ configuration:
   confidence_threshold:
     name: Confidence threshold
     description: Minimum OCR confidence (0-100) for a reading to be accepted.
+  low_confidence_threshold:
+    name: Low confidence threshold
+    description: Lower minimum confidence for readings equal to or 1 above the last accepted value. Helps with the narrow "1" on seven-segment displays. 0 disables.
   device_class:
     name: Device class
     description: Type of meter. Use "none" for anything else.

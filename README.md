@@ -84,6 +84,7 @@ on its own if Home Assistant is not there to send it to sleep.
 | `roi` | | The rectangle around the digits. Easiest set from the web page |
 | `contrast` / `brightness` | 1.0 / 21 | Image adjustment before the OCR. Easiest set from the web page |
 | `confidence_threshold` | 85 | Minimum OCR confidence (%) for a reading to be accepted |
+| `low_confidence_threshold` | 50 | Lower minimum for readings equal to or 1 above the last accepted value - helps with the narrow "1" on seven-segment displays. 0 = off |
 | `device_class` | energy | `energy`, `water`, `gas` or `none` |
 | `unit_of_measurement` | kWh | Unit of the meter, e.g. kWh, MWh, m³ |
 | `digits` | 0 | Number of digits on the meter, including leading zeros. Readings with more or fewer are rejected. 0 = off |
@@ -122,6 +123,10 @@ which shows up as a huge fake consumption. ESPMeter therefore rejects:
 OCR errors are systematic - the same picture gives the same wrong digits - so a
 rejected value is never accepted just because it repeats. After replacing the
 meter, press **Clear** under *Last accepted value* on the web page.
+
+The narrow "1" of a seven-segment display often gets low confidence even when it is
+read right. Readings equal to or 1 above the last accepted value are therefore accepted
+from `low_confidence_threshold` (50%) instead of `confidence_threshold`.
 
 **Tip:** leave a little space around the digits when you draw the region of interest.
 If the edge of the box cuts a digit, the OCR may drop it or read an extra one.

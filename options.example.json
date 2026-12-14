@@ -16,6 +16,7 @@
   "contrast": 1.0,
   "brightness": 21,
   "confidence_threshold": 85,
+  "low_confidence_threshold": 50,
   "device_class": "energy",
   "unit_of_measurement": "kWh",
   "digits": 7,

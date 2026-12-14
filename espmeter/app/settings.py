@@ -23,6 +23,7 @@ class Settings:
     contrast: float
     brightness: int
     confidence_threshold: int
+    low_confidence_threshold: int
     device_class: str | None
     unit_of_measurement: str
     digits: int
@@ -67,6 +68,7 @@ def load_settings() -> Settings:
         contrast=opt.get('contrast', 1.0),
         brightness=opt.get('brightness', 0),
         confidence_threshold=opt.get('confidence_threshold', 85),
+        low_confidence_threshold=opt.get('low_confidence_threshold', 50),
         device_class=None if device_class == 'none' else device_class,
         unit_of_measurement=opt.get('unit_of_measurement', 'kWh'),
         digits=opt.get('digits', 0),

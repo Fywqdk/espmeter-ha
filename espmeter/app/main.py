@@ -25,6 +25,10 @@ from webui import create_web_app
 
 log = logging.getLogger('espmeter')
 
+# Largest increase over the last accepted value that is accepted with
+# low_confidence_threshold instead of confidence_threshold.
+LOW_CONFIDENCE_MAX_STEP = 1
+
 class App:
     def __init__(self, s: Settings, ha: HomeAssistant, reader: MeterReader, pub: Publisher):
         self._s = s
@@ -183,10 +187,17 @@ class App:
         # A missing or extra digit gives a value 10x too small or too large
         if s.digits and len(reading.raw) != s.digits:
             return f'Rejected: {len(reading.raw)} digits, expected {s.digits}'
-        if reading.confidence < s.confidence_threshold:
-            return 'Confidence too low'
-
         last = self.last_value
+        if reading.confidence < s.confidence_threshold:
+            # The narrow "1" of a seven-segment display gives low confidence even
+            # when it is read right. A value equal to or 1 above the last accepted
+            # one is accepted from the lower threshold - such a small step cannot
+            # cause a visible error, while larger jumps still need full confidence.
+            if not (s.low_confidence_threshold and last is not None
+                    and reading.confidence >= s.low_confidence_threshold
+                    and 0 <= reading.value - last <= LOW_CONFIDENCE_MAX_STEP):
+                return 'Confidence too low'
+
         if last is None:
             return 'OK'
         # A total_increasing sensor that drops is seen as a meter reset by HA,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- New option `low_confidence_threshold` (default 50%): a reading equal to or 1 above the last
+  accepted value is accepted from this lower confidence. The narrow "1" on seven-segment displays
+  gave low confidence even when read right, so readings could stop for hours (e.g. at 42100).
+  Larger steps still need `confidence_threshold`.
+
 ## 0.3.0
 
 - **Fix:** a wrong reading could be accepted just because it was read 3 times in a row.

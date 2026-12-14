@@ -44,6 +44,7 @@ def create_web_app(app, s, ha, reader, session: aiohttp.ClientSession) -> web.Ap
             'contrast': s.contrast,
             'brightness': s.brightness,
             'confidence_threshold': s.confidence_threshold,
+            'low_confidence_threshold': s.low_confidence_threshold,
             'digits': s.digits,
             'last_value': app.last_value,
             'last_value_time': app.last_value_time if app.last_value is not None else None,

@@ -174,6 +174,8 @@ let saved = null;          // {roi, contrast, brightness} as stored in the app
 let roi = [0, 0, 0, 0];    // current, possibly unsaved
 let threshold = 85;
 let digits = 0;
+let lowThreshold = 0;
+let lastValue = null;
 let drag = null;
 let previewTimer = null;
 let previewSeq = 0;
@@ -379,7 +381,10 @@ async function preview() {
     $('crop').hidden = false;
     $('value').textContent = r.raw || 'No digits';
     const wrongDigits = digits && r.raw && r.raw.length !== digits;
-    const cls = !r.raw || wrongDigits ? 'bad' : r.confidence >= threshold ? 'ok' : 'warn';
+    // Values equal to or 1 above the last accepted one need only the low threshold
+    const step = lastValue === null || r.value === null ? null : r.value - lastValue;
+    const lowOk = lowThreshold && step !== null && step >= 0 && step <= 1 && r.confidence >= lowThreshold;
+    const cls = !r.raw || wrongDigits ? 'bad' : r.confidence >= threshold || lowOk ? 'ok' : 'warn';
     const bar = $('confBar');
     bar.style.width = r.confidence + '%';
     bar.style.background = `var(--${cls})`;
@@ -387,7 +392,8 @@ async function preview() {
       ? '<span class="bad">The OCR found no digits in this box</span>'
       : wrongDigits
         ? `<span class="bad">${r.raw.length} digits read, expected ${digits}.</span> Leave a little space around the digits.`
-        : `Confidence <span class="${cls}">${r.confidence}%</span> (accepted from ${threshold}%)`;
+        : `Confidence <span class="${cls}">${r.confidence}%</span> (accepted from ${threshold}%` +
+          (lowThreshold ? `, or ${lowThreshold}% at most 1 above the last accepted value)` : ')');
   } catch (err) {
     if (seq !== previewSeq) return;
     $('crop').hidden = true;
@@ -421,6 +427,7 @@ $('reset').addEventListener('click', () => {
 });
 
 function showLastValue(value, time) {
+  lastValue = value ?? null;
   $('lastValue').textContent = value ?? 'None yet';
   $('lastTime').textContent = time ? 'Accepted ' + new Date(time * 1000).toLocaleString() : '';
   $('resetLast').disabled = value == null;
@@ -476,6 +483,7 @@ async function start() {
     $('title').textContent = 'ESPMeter – ' + state.meter_name;
     threshold = state.confidence_threshold;
     digits = state.digits;
+    lowThreshold = state.low_confidence_threshold;
     showLastValue(state.last_value, state.last_value_time);
     saved = {roi: state.roi, contrast: state.contrast, brightness: state.brightness};
     roi = [...state.roi];
