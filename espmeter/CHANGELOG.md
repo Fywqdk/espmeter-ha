@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- New option `ocr_engine: segments` for seven-segment displays. Instead of general OCR it finds the
+  digits on an even grid and checks which of the seven segments are dark. EasyOCR often read the
+  narrow "1" with low confidence or as a 7, which stopped readings for up to 37 hours. Needs `digits`.
+- With the segments engine the digits image shows the checked segments (green = on, red = off).
+- EasyOCR is only loaded when it is used.
+
 ## 0.3.1
 
 - New option `low_confidence_threshold` (default 50%): a reading equal to or 1 above the last

@@ -59,6 +59,17 @@ is read right. A reading equal to or 1 above the last accepted value is therefor
 accepted from `low_confidence_threshold` (default 50%) instead of
 `confidence_threshold`. Larger steps always need full confidence.
 
+## OCR engine
+
+- **`segments`** - for seven-segment (LCD/LED) displays, which most utility
+  meters have. The digits are found on an even grid, and each of the seven
+  segments of each digit is checked. The narrow "1" is read as reliably as
+  any other digit. Needs `digits` set to the number of digits on the display,
+  including leading zeros, and the first digit must be a leading zero.
+  The digits image shows the checked segments: green = on, red = off.
+- **`easyocr`** - general OCR for other displays. It often reads the "1" of a
+  seven-segment display with low confidence or as a 7.
+
 ## Finding the ROI
 
 Open **ESPMeter** in the sidebar (or *Open web UI* on the app page):

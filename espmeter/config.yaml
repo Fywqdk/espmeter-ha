@@ -1,5 +1,5 @@
 name: ESPMeter
-version: "0.3.1"
+version: "0.4.0"
 slug: espmeter
 description: Read utility meters from a Home Assistant camera with OCR
 url: https://github.com/Fywqdk/espmeter-ha
@@ -41,6 +41,7 @@ options:
   device_class: energy
   unit_of_measurement: kWh
   digits: 0
+  ocr_engine: easyocr
   max_increase_per_hour: 0
   trigger_timeout: 30
   keep_images: 10
@@ -66,6 +67,7 @@ schema:
   device_class: list(energy|water|gas|none)
   unit_of_measurement: str
   digits: int(0,15)
+  ocr_engine: list(easyocr|segments)
   max_increase_per_hour: float(0,)
   trigger_timeout: int(0,)
   keep_images: int(0,)

@@ -27,6 +27,7 @@ class Settings:
     device_class: str | None
     unit_of_measurement: str
     digits: int
+    ocr_engine: str
     max_increase_per_hour: float
     trigger_timeout: int
     keep_images: int
@@ -72,6 +73,7 @@ def load_settings() -> Settings:
         device_class=None if device_class == 'none' else device_class,
         unit_of_measurement=opt.get('unit_of_measurement', 'kWh'),
         digits=opt.get('digits', 0),
+        ocr_engine=opt.get('ocr_engine', 'easyocr'),
         max_increase_per_hour=opt.get('max_increase_per_hour', 0),
         trigger_timeout=opt.get('trigger_timeout', 30),
         keep_images=opt.get('keep_images', 10),

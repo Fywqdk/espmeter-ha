@@ -22,6 +22,7 @@ which does the image recognition on the ESP32 itself.
 - Rejects implausible readings (lower than the last one, or too large jumps)
   so a misread digit never ruins your statistics
 - Reports problems in a status sensor, and all entities become *unavailable* if the app stops
+- Seven-segment engine that checks each segment of each digit - reads the narrow "1" of LCD meters reliably
 - Runs fully offline - the OCR model is part of the image
 
 ## How it works
@@ -87,6 +88,7 @@ on its own if Home Assistant is not there to send it to sleep.
 | `low_confidence_threshold` | 50 | Lower minimum for readings equal to or 1 above the last accepted value - helps with the narrow "1" on seven-segment displays. 0 = off |
 | `device_class` | energy | `energy`, `water`, `gas` or `none` |
 | `unit_of_measurement` | kWh | Unit of the meter, e.g. kWh, MWh, m³ |
+| `ocr_engine` | easyocr | `segments` for seven-segment (LCD/LED) displays - reads each segment, so the narrow "1" is read reliably. Needs `digits`. `easyocr` for other displays |
 | `digits` | 0 | Number of digits on the meter, including leading zeros. Readings with more or fewer are rejected. 0 = off |
 | `max_increase_per_hour` | 0 | Highest believable consumption per hour, e.g. 30 kWh/h. The allowed increase grows with the time since the last accepted reading. 0 = off |
 | `trigger_timeout` | 30 | Minutes without a reading before the status says `No trigger received`. 0 = off |
@@ -110,6 +112,17 @@ All entities belong to one MQTT device named after `meter_name`:
 **District heating in the Energy dashboard:** Home Assistant has no district heating
 category. Add the sensor under **Gas consumption** (it accepts kWh), or under
 **Individual devices**.
+
+### OCR engine
+
+- **`segments`** - for seven-segment (LCD/LED) displays, which most utility
+  meters have. The digits are found on an even grid, and each of the seven
+  segments of each digit is checked. The narrow "1" is read as reliably as
+  any other digit. Needs `digits` set to the number of digits on the display,
+  including leading zeros, and the first digit must be a leading zero.
+  The digits image shows the checked segments: green = on, red = off.
+- **`easyocr`** - general OCR for other displays. It often reads the "1" of a
+  seven-segment display with low confidence or as a 7.
 
 ### Plausibility checks
 

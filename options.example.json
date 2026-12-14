@@ -20,6 +20,7 @@
   "device_class": "energy",
   "unit_of_measurement": "kWh",
   "digits": 7,
+  "ocr_engine": "segments",
   "max_increase_per_hour": 30,
   "trigger_timeout": 30,
   "keep_images": 10,

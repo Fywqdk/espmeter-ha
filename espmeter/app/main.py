@@ -183,7 +183,7 @@ class App:
         """
         s = self._s
         if reading.value is None:
-            return 'No digits found'
+            return 'Rejected: unreadable digit' if reading.raw else 'No digits found'
         # A missing or extra digit gives a value 10x too small or too large
         if s.digits and len(reading.raw) != s.digits:
             return f'Rejected: {len(reading.raw)} digits, expected {s.digits}'
@@ -279,9 +279,9 @@ async def main():
     pub = Publisher(s)
     pub.start()
 
-    log.info('Loading OCR model')
-    reader = await asyncio.to_thread(MeterReader)
-    log.info('OCR model ready')
+    log.info('Loading OCR engine: %s', s.ocr_engine)
+    reader = await asyncio.to_thread(MeterReader, s)
+    log.info('OCR engine ready')
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

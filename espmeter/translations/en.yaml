@@ -46,7 +46,10 @@ configuration:
     description: Unit of the meter reading, e.g. kWh, MWh, m³.
   digits:
     name: Number of digits
-    description: How many digits the meter shows, including leading zeros. Readings with more or fewer digits are rejected. 0 disables the check.
+    description: How many digits the meter shows, including leading zeros. Readings with more or fewer digits are rejected. 0 disables the check. Required for the segments engine.
+  ocr_engine:
+    name: OCR engine
+    description: '"segments" checks each segment of a seven-segment (LCD/LED) display and reads the narrow "1" reliably - needs "digits". "easyocr" is general OCR for other displays.'
   max_increase_per_hour:
     name: Max increase per hour
     description: Highest believable consumption per hour, e.g. 30 for 30 kWh/h. The allowed increase grows with the time since the last accepted reading. 0 disables the check.
