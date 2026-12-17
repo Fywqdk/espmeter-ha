@@ -1,0 +1,206 @@
+# 1KOMMA5° på den GAMLE gridX-platform (login via my.1komma5.io / 1komma5.gridx.de)
+# Home Assistant-pakke. Læg filen i <config>/packages/ og se README.md.
+#
+# Bygger på derlangemarkus/1komma5grad_ha, med disse ændringer:
+#  - brugernavn, adgangskode og system-id ligger i secrets.yaml
+#  - token-sensoren viser ikke en del af token som tilstand, og holdes ude af databasen
+#  - sensorerne bliver "unavailable" i stedet for 0 når API'et ikke svarer
+#  - energisensorer (kWh) til Energi-dashboardet: netmålerens tællerværk + Riemann-integraler
+
+rest:
+  # 1) Login: Auth0-tenant'en som gridX-platformen bruger (password-realm grant).
+  - resource: "https://gridx.eu.auth0.com/oauth/token"
+    method: POST
+    scan_interval: 1800 # 30 min, så token aldrig når at udløbe
+    timeout: 60
+    headers:
+      Content-Type: "application/json"
+      Accept: "application/json"
+    payload: !secret onekomma5_login_payload
+    sensor:
+      - name: "1komma5 API token"
+        unique_id: "onekomma5_gridx_api_token"
+        icon: mdi:key
+        # Tilstand = sekunder til udløb (ingen hemmelighed); selve token ligger i en attribut.
+        value_template: "{{ value_json.expires_in | default('ok') }}"
+        json_attributes:
+          - "id_token"
+          - "access_token"
+
+  # 2) Live-data
+  - resource: !secret onekomma5_live_url
+    method: GET
+    scan_interval: 15
+    timeout: 30
+    headers:
+      Authorization: "Bearer {{ state_attr('sensor.1komma5_api_token', 'id_token') }}"
+      Accept: "application/json"
+    sensor:
+      - name: "1komma5 Produktion"
+        unique_id: "onekomma5_gridx_production"
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:solar-power
+        availability: "{{ value_json is mapping and value_json.production is defined }}"
+        value_template: "{{ value_json.production | float(0) | round(0) }}"
+
+      - name: "1komma5 Husforbrug"
+        unique_id: "onekomma5_gridx_consumption"
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:home-lightning-bolt-outline
+        availability: "{{ value_json is mapping and value_json.consumption is defined }}"
+        value_template: "{{ value_json.consumption | float(0) | round(0) }}"
+
+      - name: "1komma5 Direkte forbrug"
+        unique_id: "onekomma5_gridx_direct_consumption"
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:home-lightning-bolt
+        availability: "{{ value_json is mapping and value_json.directConsumption is defined }}"
+        value_template: "{{ value_json.directConsumption | float(0) | round(0) }}"
+
+      # Net: positiv = køb fra nettet, negativ = salg til nettet
+      - name: "1komma5 Net"
+        unique_id: "onekomma5_gridx_grid"
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:transmission-tower
+        availability: "{{ value_json is mapping and value_json.grid is defined and value_json.grid is number }}"
+        value_template: "{{ value_json.grid | float(0) | round(0) }}"
+
+      - name: "1komma5 Net køb"
+        unique_id: "onekomma5_gridx_grid_import"
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:transmission-tower-export
+        availability: "{{ value_json is mapping and value_json.grid is defined and value_json.grid is number }}"
+        value_template: "{{ [value_json.grid | float(0), 0] | max | round(0) }}"
+
+      - name: "1komma5 Net salg"
+        unique_id: "onekomma5_gridx_grid_export"
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:transmission-tower-import
+        availability: "{{ value_json is mapping and value_json.grid is defined and value_json.grid is number }}"
+        value_template: "{{ [-(value_json.grid | float(0)), 0] | max | round(0) }}"
+
+      # Netmålerens tællerværk (Ws i API'et -> kWh). Bedste kilde til Energi-dashboardet,
+      # hvis dit anlæg leverer det. Bliver "unavailable" hvis feltet ikke findes.
+      - name: "1komma5 Net købt energi (måler)"
+        unique_id: "onekomma5_gridx_grid_meter_import"
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        icon: mdi:meter-electric
+        availability: "{{ value_json is mapping and (value_json.gridMeterReadingPositive | float(0)) > 0 }}"
+        value_template: "{{ (value_json.gridMeterReadingPositive | float(0) / 3600000) | round(3) }}"
+
+      - name: "1komma5 Net solgt energi (måler)"
+        unique_id: "onekomma5_gridx_grid_meter_export"
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        icon: mdi:meter-electric-outline
+        availability: "{{ value_json is mapping and (value_json.gridMeterReadingNegative | float(0)) > 0 }}"
+        value_template: "{{ (value_json.gridMeterReadingNegative | float(0) / 3600000) | round(3) }}"
+
+      # Batteri: API'et giver power > 0 ved afladning, < 0 ved opladning.
+      # Her vendes fortegnet som hos derlangemarkus: positiv = opladning.
+      - name: "1komma5 Batteri"
+        unique_id: "onekomma5_gridx_battery"
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:battery-sync
+        availability: "{{ value_json is mapping and value_json.battery is mapping and value_json.battery.power is defined }}"
+        value_template: "{{ -(value_json.battery.power | float(0)) | round(0) }}"
+
+      - name: "1komma5 Batteri afladning"
+        unique_id: "onekomma5_gridx_battery_discharge"
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:battery-minus
+        availability: "{{ value_json is mapping and value_json.battery is mapping and value_json.battery.power is defined }}"
+        value_template: "{{ [value_json.battery.power | float(0), 0] | max | round(0) }}"
+
+      - name: "1komma5 Batteri opladning"
+        unique_id: "onekomma5_gridx_battery_charge"
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:battery-plus
+        availability: "{{ value_json is mapping and value_json.battery is mapping and value_json.battery.power is defined }}"
+        value_template: "{{ [-(value_json.battery.power | float(0)), 0] | max | round(0) }}"
+
+      - name: "1komma5 Batteri ladetilstand"
+        unique_id: "onekomma5_gridx_battery_soc"
+        unit_of_measurement: "%"
+        device_class: battery
+        state_class: measurement
+        availability: "{{ value_json is mapping and value_json.battery is mapping and value_json.battery.stateOfCharge is defined }}"
+        value_template: "{{ (value_json.battery.stateOfCharge | float(0) * 100) | round(1) }}"
+
+      - name: "1komma5 Selvforsyningsgrad"
+        unique_id: "onekomma5_gridx_self_sufficiency"
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:percent
+        availability: "{{ value_json is mapping and value_json.selfSufficiencyRate is defined }}"
+        value_template: "{{ (value_json.selfSufficiencyRate | float(0) * 100) | round(1) }}"
+
+# 3) Energi (kWh) til Energi-dashboardet, regnet ud fra effekten (W).
+sensor:
+  - platform: integration
+    name: "1komma5 Produktion energi"
+    unique_id: "onekomma5_gridx_production_energy"
+    source: sensor.1komma5_produktion
+    method: left
+    unit_prefix: k
+    round: 3
+    max_sub_interval:
+      minutes: 5
+  - platform: integration
+    name: "1komma5 Net køb energi"
+    unique_id: "onekomma5_gridx_grid_import_energy"
+    source: sensor.1komma5_net_kob
+    method: left
+    unit_prefix: k
+    round: 3
+    max_sub_interval:
+      minutes: 5
+  - platform: integration
+    name: "1komma5 Net salg energi"
+    unique_id: "onekomma5_gridx_grid_export_energy"
+    source: sensor.1komma5_net_salg
+    method: left
+    unit_prefix: k
+    round: 3
+    max_sub_interval:
+      minutes: 5
+  - platform: integration
+    name: "1komma5 Batteri opladning energi"
+    unique_id: "onekomma5_gridx_battery_charge_energy"
+    source: sensor.1komma5_batteri_opladning
+    method: left
+    unit_prefix: k
+    round: 3
+    max_sub_interval:
+      minutes: 5
+  - platform: integration
+    name: "1komma5 Batteri afladning energi"
+    unique_id: "onekomma5_gridx_battery_discharge_energy"
+    source: sensor.1komma5_batteri_afladning
+    method: left
+    unit_prefix: k
+    round: 3
+    max_sub_interval:
+      minutes: 5
+
